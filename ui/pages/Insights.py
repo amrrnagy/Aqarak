@@ -15,7 +15,7 @@ g = real.groupby(["area", "city"]).agg(n=("id", "count"), m=("ppsqm", "median"))
 g = g[g["n"] >= 5].nlargest(20, "m").sort_values("m")
 fig = px.bar(g, x="m", y="area", color="city", orientation="h", labels={"m": t("ppsqm"), "area": ""})
 fig.update_layout(height=520, margin=dict(l=0, r=0, t=10, b=0))
-st.plotly_chart(fig, use_container_width=True)
+st.plotly_chart(fig, width="stretch")
 
 st.subheader(t("rent_vs_price"))
 rent = lib.rentals()
@@ -30,16 +30,16 @@ else:
     fig = px.scatter(j, x="price", y="rent", size="n", hover_name="area", hover_data=["yield_pct"],
                      labels={"price": t("price"), "rent": t("rent")}, color_discrete_sequence=["#C8963E"])
     fig.update_layout(height=420, margin=dict(l=0, r=0, t=10, b=0))
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
     st.caption(t("yield_note"))
 
 st.subheader(t("dev_score"))
 d = real.dropna(subset=["developer"]).groupby("developer").agg(
     **{t("count"): ("id", "count"), t("ppsqm"): ("ppsqm", "median")}).sort_values(t("count"), ascending=False)
-st.dataframe(d.round(0), use_container_width=True)
+st.dataframe(d.round(0), width="stretch")
 
 fin = logic.load_demo_table("developer_financials.csv")
 if not fin.empty:
     st.subheader(t("dev_fin"))
     st.warning(t("demo_fin"))
-    st.dataframe(fin, hide_index=True, use_container_width=True)
+    st.dataframe(fin, hide_index=True, width="stretch")
