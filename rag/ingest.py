@@ -5,7 +5,7 @@ import hashlib
 import logging
 import sqlite3
 from pathlib import Path
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping, Optional, Sequence
 
 from pydantic import ValidationError
 
@@ -31,6 +31,7 @@ LISTING_COLUMNS = (
     "installment_years",
     "description",
     "property_type",
+    "is_synthetic",
 )
 
 
@@ -52,7 +53,8 @@ def _create_listing_table(connection: sqlite3.Connection) -> None:
             down_payment_pct REAL,
             installment_years REAL,
             description TEXT,
-            property_type TEXT
+            property_type TEXT,
+            is_synthetic INTEGER NOT NULL DEFAULT 0
         )
         """
     )
@@ -73,6 +75,8 @@ def _listing_document(listing: Listing) -> str:
         f"Property type: {listing.property_type or 'not provided'}",
         f"Description: {listing.description or 'not provided'}",
     ]
+    if listing.is_synthetic:
+        details.append("Data type: synthetic demo listing, not a real offer")
     return "\n".join(details)
 
 
@@ -89,7 +93,9 @@ def _metadata(
 
 
 def _knowledge_documents(
-    area_guides_dir: Path, developers_dir: Path
+    area_guides_dir: Path,
+    developers_dir: Path,
+    extra_developer_dirs: Sequence[Path] = (),
 ) -> tuple[list[str], list[str], list[dict[str, Any]]]:
     """Read and chunk area and developer markdown documents."""
     ids: list[str] = []
@@ -98,6 +104,7 @@ def _knowledge_documents(
     for directory, kind in (
         (area_guides_dir, "area_guide"),
         (developers_dir, "developer"),
+        *((extra, "developer") for extra in extra_developer_dirs),
     ):
         for path in sorted(directory.glob("*.md")):
             try:
@@ -115,14 +122,27 @@ def _knowledge_documents(
     return ids, documents, metadatas
 
 
+def _source_label(path: Path) -> str:
+    try:
+        return path.resolve().relative_to(ROOT).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
 def ingest_data(
     listings_csv: Path | str = ROOT / "data" / "raw" / "listings.csv",
     area_guides_dir: Path | str = ROOT / "data" / "raw" / "area_guides",
     developers_dir: Path | str = ROOT / "data" / "raw" / "developers",
     db_path: Path | str = ROOT / "data" / "processed" / "listings.db",
     vector_store: Optional[VectorStore] = None,
+    extra_listings_csvs: Sequence[Path | str] = (),
+    extra_developer_dirs: Sequence[Path | str] = (),
 ) -> IngestionSummary:
-    """Load valid CSV rows into SQLite and chunk source documents into Chroma."""
+    """Load valid CSV rows into SQLite and chunk source documents into Chroma.
+
+    Extra listing files (such as the synthetic demo listings) are loaded after the
+    main file. Extra developer directories are indexed as developer documents.
+    """
     csv_path = Path(listings_csv)
     guides_path = Path(area_guides_dir)
     developer_path = Path(developers_dir)
@@ -131,49 +151,56 @@ def ingest_data(
     if vector_store is None:
         vector_store = ChromaVectorStore(ROOT / "data" / "processed" / "chroma")
 
+    # The main file keeps its historical source label; extra files use their own path.
+    sources: list[tuple[Path, str]] = [(csv_path, "data/raw/listings.csv")]
+    sources += [(Path(extra), _source_label(Path(extra))) for extra in extra_listings_csvs]
+
     valid_listings: list[Listing] = []
+    listing_sources: dict[str, str] = {}
     invalid_count = 0
-    with csv_path.open(encoding="utf-8-sig", newline="") as source_file:
-        reader = csv.DictReader(source_file)
-        with sqlite3.connect(database_path) as connection:
-            _create_listing_table(connection)
-            for row_number, raw_row in enumerate(reader, start=2):
-                row = {
-                    key: (value.strip() or None) if value is not None else None
-                    for key, value in raw_row.items()
-                    if key is not None
-                }
-                try:
-                    listing = Listing.model_validate(row)
-                except ValidationError as exc:
-                    invalid_count += 1
-                    logger.warning(
-                        "Skipping invalid listing row",
-                        extra={
-                            "row_number": row_number,
-                            "listing_id": row.get("id"),
-                            "validation_errors": exc.errors(),
-                        },
+    with sqlite3.connect(database_path) as connection:
+        _create_listing_table(connection)
+        for source_path, source_label in sources:
+            with source_path.open(encoding="utf-8-sig", newline="") as source_file:
+                reader = csv.DictReader(source_file)
+                for row_number, raw_row in enumerate(reader, start=2):
+                    row = {
+                        key: (value.strip() or None) if value is not None else None
+                        for key, value in raw_row.items()
+                        if key is not None
+                    }
+                    try:
+                        listing = Listing.model_validate(row)
+                    except ValidationError as exc:
+                        invalid_count += 1
+                        logger.warning(
+                            "Skipping invalid listing row",
+                            extra={
+                                "row_number": row_number,
+                                "listing_id": row.get("id"),
+                                "validation_errors": exc.errors(),
+                            },
+                        )
+                        continue
+                    valid_listings.append(listing)
+                    listing_sources[listing.id] = source_label
+                    values = listing.model_dump(mode="json")
+                    connection.execute(
+                        f"""
+                        INSERT INTO listings ({", ".join(LISTING_COLUMNS)})
+                        VALUES ({", ".join("?" for _ in LISTING_COLUMNS)})
+                        ON CONFLICT(id) DO UPDATE SET
+                        {", ".join(f"{column}=excluded.{column}" for column in LISTING_COLUMNS if column != "id")}
+                        """,
+                        tuple(values[column] for column in LISTING_COLUMNS),
                     )
-                    continue
-                valid_listings.append(listing)
-                values = listing.model_dump(mode="json")
-                connection.execute(
-                    f"""
-                    INSERT INTO listings ({", ".join(LISTING_COLUMNS)})
-                    VALUES ({", ".join("?" for _ in LISTING_COLUMNS)})
-                    ON CONFLICT(id) DO UPDATE SET
-                    {", ".join(f"{column}=excluded.{column}" for column in LISTING_COLUMNS if column != "id")}
-                    """,
-                    tuple(values[column] for column in LISTING_COLUMNS),
-                )
 
     listing_ids = [f"listing:{listing.id}" for listing in valid_listings]
     listing_documents = [_listing_document(listing) for listing in valid_listings]
     listing_metadatas = [
         _metadata(
             "listing",
-            f"data/raw/listings.csv#{listing.id}",
+            f"{listing_sources[listing.id]}#{listing.id}",
             {
                 "listing_id": listing.id,
                 "area": listing.area,
@@ -187,12 +214,15 @@ def ingest_data(
                     else None
                 ),
                 "property_type": listing.property_type,
+                "is_synthetic": listing.is_synthetic,
             },
         )
         for listing in valid_listings
     ]
     doc_ids, doc_texts, doc_metadatas = _knowledge_documents(
-        guides_path, developer_path
+        guides_path,
+        developer_path,
+        [Path(directory) for directory in extra_developer_dirs],
     )
     vector_store.upsert(
         listing_ids + doc_ids,
@@ -216,7 +246,16 @@ def ingest_data(
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
-    summary = ingest_data()
+    demo_dir = ROOT / "data" / "demo"
+    demo_listings = demo_dir / "listings_synthetic.csv"
+    summary = ingest_data(
+        extra_listings_csvs=[demo_listings] if demo_listings.is_file() else (),
+        extra_developer_dirs=[
+            directory
+            for directory in (demo_dir / "developers", demo_dir / "rankings")
+            if directory.is_dir()
+        ],
+    )
     logger.info(
         "Ingestion complete: %d valid listings, %d invalid listings, %d knowledge chunks",
         summary.valid_listings,
