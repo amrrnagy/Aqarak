@@ -1,0 +1,133 @@
+﻿kind,canonical,alias
+type,Apartment,Apartment
+type,Apartment,flat
+type,Apartment,apt
+type,Apartment,apartments
+type,Apartment,شقة
+type,Apartment,شقه
+type,Apartment,شقق
+type,Villa,Villa
+type,Villa,villas
+type,Villa,standalone villa
+type,Villa,فيلا
+type,Villa,فيلات
+type,Townhouse,Townhouse
+type,Townhouse,town house
+type,Townhouse,townhouse
+type,Townhouse,تاون هاوس
+type,Townhouse,تاون هاوس
+type,Twin House,Twin House
+type,Twin House,twin house
+type,Twin House,twinhouse
+type,Twin House,توين هاوس
+type,Penthouse,Penthouse
+type,Penthouse,pent house
+type,Penthouse,بنتهاوس
+type,Duplex,Duplex
+type,Duplex,دوبلكس
+type,Studio,Studio
+type,Studio,ستوديو
+type,Studio,استوديو
+type,Chalet,Chalet
+type,Chalet,شاليه
+developer,Talaat Mostafa Group,Talaat Mostafa Group
+developer,Talaat Mostafa Group,TMG
+developer,Talaat Mostafa Group,Talaat Moustafa
+developer,Talaat Mostafa Group,Talaat Moustafa Group
+developer,Talaat Mostafa Group,Talaat Mostafa
+developer,Talaat Mostafa Group,طلعت مصطفى
+developer,Talaat Mostafa Group,مجموعة طلعت مصطفى
+developer,Emaar Misr,Emaar Misr
+developer,Emaar Misr,Emaar
+developer,Emaar Misr,إعمار مصر
+developer,Emaar Misr,اعمار مصر
+developer,SODIC,SODIC
+developer,SODIC,Sodic
+developer,SODIC,سوديك
+developer,Palm Hills,Palm Hills
+developer,Palm Hills,Palm Hills Developments
+developer,Palm Hills,بالم هيلز
+developer,Orascom,Orascom
+developer,Orascom,Orascom Development
+developer,Orascom,أوراسكوم
+developer,Orascom,اوراسكوم
+developer,Mountain View,Mountain View
+developer,Mountain View,ماونتن فيو
+developer,Tatweer Misr,Tatweer Misr
+developer,Tatweer Misr,تطوير مصر
+developer,Hyde Park,Hyde Park
+developer,Hyde Park,هايد بارك
+developer,Misr Italia,Misr Italia
+developer,Misr Italia,مصر إيطاليا
+developer,Misr Italia,مصر ايطاليا
+developer,City Edge,City Edge
+developer,City Edge,سيتي إيدج
+developer,City Edge,سيتي ايدج
+developer,Ora Developers,Ora Developers
+developer,Ora Developers,Ora
+developer,Ora Developers,أورا
+developer,Ora Developers,اورا
+city,Cairo,Cairo
+city,Cairo,القاهرة
+city,Giza,Giza
+city,Giza,الجيزة
+city,Alexandria,Alexandria
+city,Alexandria,الإسكندرية
+city,Alexandria,اسكندرية
+city,Alexandria,الاسكندرية
+city,North Coast,North Coast
+city,North Coast,الساحل الشمالي
+city,North Coast,الساحل
+city,Ain Sokhna,Ain Sokhna
+city,Ain Sokhna,العين السخنة
+city,Ain Sokhna,السخنة
+neighborhood,Rehab City,مدينة الرحاب
+neighborhood,Madinaty,مدينتي
+neighborhood,Beverly Hills,بيفرلي هيلز
+neighborhood,Mostakbal City,مدينة المستقبل
+neighborhood,Dokki,الدقي
+neighborhood,Hadayek October,حدائق أكتوبر
+neighborhood,Miami,ميامي
+neighborhood,South of Academy,جنوب الأكاديمية
+neighborhood,Heliopolis,مصر الجديدة
+neighborhood,Nasr City,مدينة نصر
+neighborhood,5th Settlement,التجمع الخامس
+neighborhood,Badr City,مدينة بدر
+neighborhood,Marassi,مراسي
+neighborhood,Dreamland Compound,دريم لاند
+neighborhood,Mohandessin,المهندسين
+neighborhood,Katameya,القطامية
+neighborhood,Kafr Abdo,كفر عبده
+neighborhood,Mandara,المندرة
+neighborhood,Hacienda Bay,هاسيندا باي
+neighborhood,Haram,الهرم
+neighborhood,Sidi Beshr,سيدي بشر
+neighborhood,Glim,جليم
+neighborhood,Shorouk City,مدينة الشروق
+neighborhood,Westown Area,ويست تاون
+neighborhood,Il Monte Galala,إل مونتي جلالة
+neighborhood,Smoha,سموحة
+neighborhood,New Capital City,العاصمة الإدارية الجديدة
+neighborhood,October Gardens,السادس من أكتوبر
+neighborhood,San Stefano,سان ستيفانو
+neighborhood,Al Motamayez District,الحي المتميز
+neighborhood,Mountain View Sokhna,العين السخنة
+neighborhood,Sheikh Zayed,الشيخ زايد
+neighborhood,Obour City,مدينة العبور
+neighborhood,Zamalek,الزمالك
+neighborhood,Stanley,ستانلي
+neighborhood,Amwaj,أمواج
+neighborhood,Maadi,المعادي
+neighborhood,New Alamein City,العلمين الجديدة
+neighborhood,Ain Shams,عين شمس
+neighborhood,Montazah,المنتزه
+neighborhood,New Heliopolis,هليوبوليس الجديدة
+neighborhood,1st Settlement,التجمع الأول
+neighborhood,3rd Settlement,التجمع الثالث
+neighborhood,Garden City,جاردن سيتي
+neighborhood,Al Galala City,مدينة الجلالة
+neighborhood,Agami,العجمي
+neighborhood,Borg al-Arab,برج العرب
+neighborhood,Marina 1,مارينا ١
+neighborhood,Porto Marina,بورتو مارينا
+neighborhood,Sidi Abdel Rahman,سيدي عبد الرحمن

@@ -1,0 +1,51 @@
+﻿neighborhood,city,n_listings,name_ar,lat,lon,match,coords_note
+Rehab City,Cairo,108,مدينة الرحاب,30.06,31.49,exact,approximate; check on a map
+Madinaty,Cairo,92,مدينتي,30.1,31.65,exact,approximate; check on a map
+Beverly Hills,Giza,84,بيفرلي هيلز,30.02,30.97,exact,LOW confidence: check first
+Mostakbal City,Cairo,65,مدينة المستقبل,30.07,31.75,exact,approximate; check on a map
+Dokki,Giza,60,الدقي,30.038,31.2,exact,approximate; check on a map
+Hadayek October,Giza,58,حدائق أكتوبر,29.98,30.93,exact,approximate; check on a map
+Miami,Alexandria,55,ميامي,31.273,30.0,exact,approximate; check on a map
+South of Academy,Cairo,50,جنوب الأكاديمية,30.005,31.435,exact,LOW confidence: check first
+Heliopolis,Cairo,49,مصر الجديدة,30.09,31.32,exact,approximate; check on a map
+Nasr City,Cairo,49,مدينة نصر,30.056,31.33,exact,approximate; check on a map
+5th Settlement,Cairo,48,التجمع الخامس,30.0131,31.4285,exact,approximate; check on a map
+Badr City,Cairo,46,مدينة بدر,30.13,31.7,exact,approximate; check on a map
+Marassi,North Coast,41,مراسي,30.965,28.73,exact,LOW confidence: check first
+Dreamland Compound,Giza,41,دريم لاند,29.97,30.9,exact,LOW confidence: check first
+Mohandessin,Giza,39,المهندسين,30.056,31.2,exact,approximate; check on a map
+Katameya,Cairo,37,القطامية,29.9983,31.4093,exact,approximate; check on a map
+Kafr Abdo,Alexandria,36,كفر عبده,31.233,29.96,exact,approximate; check on a map
+Mandara,Alexandria,35,المندرة,31.285,30.01,exact,approximate; check on a map
+Hacienda Bay,North Coast,34,هاسيندا باي,30.88,28.92,exact,LOW confidence: check first
+Haram,Giza,32,الهرم,29.99,31.16,exact,approximate; check on a map
+Sidi Beshr,Alexandria,30,سيدي بشر,31.257,29.999,exact,approximate; check on a map
+Glim,Alexandria,29,جليم,31.233,29.956,exact,approximate; check on a map
+Shorouk City,Cairo,28,مدينة الشروق,30.12,31.61,exact,approximate; check on a map
+Westown Area,Giza,23,ويست تاون,30.015,30.958,exact,LOW confidence: check first
+Il Monte Galala,Ain Sokhna,23,إل مونتي جلالة,29.43,32.46,exact,LOW confidence: check first
+Smoha,Alexandria,23,سموحة,31.215,29.94,exact,approximate; check on a map
+New Capital City,Cairo,22,العاصمة الإدارية الجديدة,30.02,31.75,exact,approximate; check on a map
+October Gardens,Giza,22,السادس من أكتوبر,29.93,30.92,partial,approximate; check on a map
+San Stefano,Alexandria,21,سان ستيفانو,31.245,29.965,exact,approximate; check on a map
+Al Motamayez District,Giza,20,الحي المتميز,29.965,30.94,exact,LOW confidence: check first
+Mountain View Sokhna,Ain Sokhna,19,العين السخنة,29.6,32.32,partial,approximate; check on a map
+Sheikh Zayed,Giza,19,الشيخ زايد,30.04,30.98,exact,approximate; check on a map
+Obour City,Cairo,19,مدينة العبور,30.229,31.477,exact,approximate; check on a map
+Zamalek,Cairo,18,الزمالك,30.061,31.219,exact,approximate; check on a map
+Stanley,Alexandria,15,ستانلي,31.233,29.95,exact,approximate; check on a map
+Amwaj,North Coast,13,أمواج,30.96,28.76,exact,LOW confidence: check first
+Maadi,Cairo,12,المعادي,29.96,31.25,exact,approximate; check on a map
+New Alamein City,North Coast,11,العلمين الجديدة,30.83,28.95,exact,approximate; check on a map
+Ain Shams,Cairo,10,عين شمس,30.13,31.33,exact,approximate; check on a map
+Montazah,Alexandria,8,المنتزه,31.29,30.02,exact,approximate; check on a map
+New Heliopolis,Cairo,5,هليوبوليس الجديدة,30.14,31.69,exact,approximate; check on a map
+1st Settlement,Cairo,4,التجمع الأول,30.01,31.41,exact,LOW confidence: check first
+3rd Settlement,Cairo,3,التجمع الثالث,30.035,31.425,exact,LOW confidence: check first
+Garden City,Cairo,3,جاردن سيتي,30.035,31.231,exact,approximate; check on a map
+Al Galala City,Ain Sokhna,3,مدينة الجلالة,29.47,32.45,exact,LOW confidence: check first
+Agami,Alexandria,2,العجمي,31.1,29.76,exact,approximate; check on a map
+Borg al-Arab,Alexandria,1,برج العرب,30.85,29.58,exact,approximate; check on a map
+Marina 1,North Coast,1,مارينا ١,30.82,29.0,exact,LOW confidence: check first
+Porto Marina,North Coast,1,بورتو مارينا,30.83,29.02,exact,LOW confidence: check first
+Sidi Abdel Rahman,North Coast,1,سيدي عبد الرحمن,30.923,28.733,exact,approximate; check on a map
