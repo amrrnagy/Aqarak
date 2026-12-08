@@ -1,5 +1,6 @@
 """Deterministic side-by-side comparison of calculated purchase plans."""
 
+from decimal import Decimal
 import logging
 from typing import Sequence
 
@@ -47,8 +48,12 @@ def compare_plans(
             )
         )
 
-    lowest_total = min(options, key=lambda option: option.plan.total_paid)
-    lowest_monthly = min(options, key=lambda option: option.plan.monthly_payment)
+    lowest_total = min(
+        options, key=lambda option: Decimal(str(option.plan.total_paid))
+    )
+    lowest_monthly = min(
+        options, key=lambda option: Decimal(str(option.plan.monthly_payment))
+    )
     result = PlanComparison(
         side_by_side=options,
         lowest_total_cost=lowest_total.option_id,
