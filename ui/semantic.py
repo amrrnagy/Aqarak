@@ -24,11 +24,9 @@ _model = None
 
 
 def available() -> bool:
-    try:
-        import sentence_transformers  # noqa: F401
-        return True
-    except ImportError:
-        return False
+    """True if sentence-transformers is installed. Does not import it (importing torch is slow)."""
+    import importlib.util
+    return importlib.util.find_spec("sentence_transformers") is not None
 
 
 def default_embedder(texts: list[str]) -> np.ndarray:

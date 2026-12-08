@@ -20,11 +20,11 @@ cols = [("type", t("type")), ("city", t("city")), ("area", t("area")), ("size", 
         ("baths", t("baths")), ("price", t("price")), ("ppsqm", t("ppsqm")), ("completion", t("completion")),
         ("developer", t("developer")), ("down", t("down"))]
 tbl = sub[[c for c, _ in cols]].rename(columns=dict(cols)).T
-st.dataframe(tbl.astype(str).replace({"<NA>": "—", "nan": "—"}), use_container_width=True)
+st.dataframe(tbl.astype(str).fillna("—").replace({"<NA>": "—", "nan": "—", "None": "—"}), width="stretch")
 if sub["synthetic"].any():
     st.caption("⚠ " + t("demo") + ": " + ", ".join(sub.index[sub["synthetic"]]))
 c = st.columns(3)
 for col, (k, name) in zip(c, [("price", t("price")), ("ppsqm", t("ppsqm")), ("size", t("size"))]):
     fig = px.bar(sub.reset_index(), x="id", y=k, color_discrete_sequence=[lib.accent()], labels={k: name, "id": ""})
     fig.update_layout(height=300, margin=dict(l=0, r=0, t=30, b=0), title=name)
-    col.plotly_chart(fig, use_container_width=True)
+    col.plotly_chart(fig, width="stretch")

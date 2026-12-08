@@ -16,7 +16,7 @@ st.markdown(f'<div class="hero"><div class="h">{t("hero")}</div><div class="s">{
 with st.form("home_search"):  # a form, so pressing Enter searches too
     box, btn = st.columns([5, 1], vertical_alignment="center")
     q = box.text_input("q_home", placeholder=t("search_ph"), label_visibility="collapsed")
-    if btn.form_submit_button(t("search"), type="primary", use_container_width=True):
+    if btn.form_submit_button(t("search"), type="primary", width="stretch"):
         st.session_state["q"] = q
         st.switch_page(lib.pg("Browse"))
 
@@ -43,7 +43,7 @@ with a.container(key="panel_areas"):
     fig.update_xaxes(visible=False)
     fig.update_yaxes(ticksuffix="  ")
     # theme=None: follow the app's light/dark template, not the computer's
-    st.plotly_chart(fig, use_container_width=True, theme=None, config={"displayModeBar": False})
+    st.plotly_chart(fig, width="stretch", theme=None, config={"displayModeBar": False})
 with b.container(key="panel_devs"):
     st.subheader(t("top_devs"))
     d = real.dropna(subset=["developer"]).groupby("developer").size().nlargest(8)

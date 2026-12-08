@@ -5,6 +5,7 @@ import html
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 import pandas as pd
@@ -24,7 +25,7 @@ T = {
   s_price_asc="Price: low to high", s_price_desc="Price: high to low", s_ppsqm="Price per sqm", s_new="Newest",
   view="View", add_cmp="Compare", in_cmp="Added", demo="Demo data", no_results="No listings match these filters.",
   page="Page", results="results", incl_demo="Include demo listings", ppsqm="Price / sqm", developer="Developer",
-  down="Down payment", date="Listing date", as_of="Listing as of", bayut="View on Bayut", source="Source: Bayut (scraped Nov 2025–Mar 2026). Check the original listing for current price.",
+  down="Down payment", date="Listing date", as_of="Listing as of", bayut="View photos on Bayut", source="Source: Bayut (scraped Nov 2025–Mar 2026). Check the original listing for current price.",
   demo_warn="This is a synthetic demo listing, not a real offer.", similar="Similar listings", calc_inst="Instalment calculator",
   down_pct="Down payment %", years="Years", rate="Annual rate % (0 = interest-free)", monthly="Monthly payment",
   calc_roi="ROI estimate", rent="Monthly rent (EGP)", apprec="Yearly appreciation %", horizon="Horizon (years)",
@@ -48,7 +49,7 @@ T = {
   s_price_asc="السعر: الأقل أولاً", s_price_desc="السعر: الأعلى أولاً", s_ppsqm="سعر المتر", s_new="الأحدث",
   view="عرض", add_cmp="قارن", in_cmp="تمت الإضافة", demo="بيانات تجريبية", no_results="لا توجد عقارات مطابقة.",
   page="صفحة", results="نتيجة", incl_demo="إظهار العقارات التجريبية", ppsqm="سعر المتر", developer="المطوّر",
-  down="المقدّم", date="تاريخ الإعلان", as_of="الإعلان بتاريخ", bayut="عرض على بيوت", source="المصدر: بيوت (بيانات من نوفمبر 2025 إلى مارس 2026). راجع الإعلان الأصلي للسعر الحالي.",
+  down="المقدّم", date="تاريخ الإعلان", as_of="الإعلان بتاريخ", bayut="عرض الصور على بيوت", source="المصدر: بيوت (بيانات من نوفمبر 2025 إلى مارس 2026). راجع الإعلان الأصلي للسعر الحالي.",
   demo_warn="هذا عقار تجريبي افتراضي وليس عرضاً حقيقياً.", similar="عقارات مشابهة", calc_inst="حاسبة الأقساط",
   down_pct="نسبة المقدّم %", years="عدد السنوات", rate="الفائدة السنوية % (0 = بدون فائدة)", monthly="القسط الشهري",
   calc_roi="تقدير العائد", rent="الإيجار الشهري (جنيه)", apprec="الزيادة السنوية في السعر %", horizon="المدة (سنوات)",
@@ -121,6 +122,8 @@ h1,h2,h3 { color: var(--head); }
 .card .loc { color: var(--gold-text); font-weight: 700; }
 .card .sub { color: var(--muted); font-size: .85rem; margin-top: .6rem; border-top: 1px solid var(--border); padding-top: .5rem; }
 .badge { display: inline-block; background: #FEF3C7; color: #92400E; border-radius: 999px; padding: .05rem .6rem; font-size: .75rem; font-weight: 600; margin-bottom: .3rem; }
+.card .thumb { display: flex; align-items: center; justify-content: space-between; background: var(--soft); border-radius: 12px; height: 56px; padding: 0 .9rem; margin-bottom: .7rem; font-size: 1.7rem; }
+.card .thumb small { font-size: .8rem; font-weight: 700; color: var(--muted); }
 
 @media (max-width: 640px) {
   .st-key-nav { border-radius: 18px; }
@@ -169,7 +172,14 @@ THEME = {
 }
 
 
+_THEME_DONE = False
+
+
 def apply_theme():
+    global _THEME_DONE
+    if _THEME_DONE:
+        return
+    _THEME_DONE = True
     changed = False
     for key, value in THEME.items():
         try:
@@ -211,6 +221,9 @@ def _set_lang():
 
 def setup(title: str = "Aqarak"):
     st.set_page_config(page_title=title, page_icon="🏠", layout="wide", initial_sidebar_state="collapsed")
+    go = st.session_state.pop("_go", None)  # set by the card buttons (they live in a fragment)
+    if go:
+        st.switch_page(pg(go))
     apply_theme()
     px.defaults.color_discrete_sequence = THEME["theme.chartCategoricalColors"]  # charts split by city etc.
     pio.templates.default = "plotly_dark" if dark() else "plotly_white"
@@ -223,9 +236,9 @@ def setup(title: str = "Aqarak"):
     c2.radio("lang", ["English", "العربية"], index=0 if lang() == "en" else 1, horizontal=True,
              label_visibility="collapsed", key="lang_radio", on_change=_set_lang)
     with c3.container(key="chat_link"):
-        st.page_link(pg("Chat"), label=t("chat"), icon="💬", use_container_width=True)
+        st.page_link(pg("Chat"), label=t("chat"), icon="💬", width="stretch")
     c4.button("☀️" if dark() else "🌙", key="theme_btn", on_click=_toggle_dark, help="Dark / Light",
-              use_container_width=True)
+              width="stretch")
     items = [("app", "app.py", "home", "🏠")] + [
         (name.lower(), pg(name), key, icon) for name, key, icon in (
             ("Browse", "browse", "🔎"), ("Listing", "listing", "🏢"),
@@ -233,12 +246,18 @@ def setup(title: str = "Aqarak"):
     with st.container(key="nav"):
         for col, (stem, path, key, icon) in zip(st.columns(len(items)), items):
             with col.container(key=f"nav_{'on' if stem == current else 'off'}_{key}"):
-                st.page_link(path, label=t(key), icon=icon, use_container_width=True)
+                st.page_link(path, label=t(key), icon=icon, width="stretch")
 
 
 @st.cache_data(show_spinner=False)
 def listings() -> pd.DataFrame:
-    return logic.load_listings()
+    df = logic.load_listings()
+    if not df.empty:  # built once here, not on every rerun
+        hay = df["title"].fillna("").astype(str)  # fillna first: missing values are not strings in pandas 3
+        for col in ("city", "area", "type", "developer"):
+            hay = hay + " " + df[col].fillna("").astype(str)
+        df["hay"] = hay.str.lower()
+    return df
 
 
 @st.cache_data(show_spinner=False)
@@ -253,6 +272,10 @@ def need_data(df: pd.DataFrame) -> bool:
     return True
 
 
+TYPE_ICON = {"apartment": "🏢", "villa": "🏡", "townhouse": "🏘️", "twin house": "🏘️", "penthouse": "🌇",
+             "duplex": "🏬", "studio": "🛋️", "chalet": "🏖️"}
+
+
 def card_html(r: pd.Series) -> str:
     e = lambda v: html.escape(str(v))
     ok = lambda v: pd.notna(v) and str(v) != ""
@@ -262,7 +285,9 @@ def card_html(r: pd.Series) -> str:
     loc = ", ".join(e(x) for x in (r["area"], r["city"]) if ok(x))
     sub = f"{t('ppsqm')}: {logic.fmt_money(r['ppsqm'])}" if ok(r["ppsqm"]) else ""
     badge = f'<div class="badge">{t("demo")}</div>' if r["synthetic"] else ""
-    return (f'<div class="card">{badge}<div class="p">{logic.fmt_money(r["price"])}</div>'
+    icon = TYPE_ICON.get(str(r["type"]).lower(), "🏠")
+    thumb = f'<div class="thumb"><span>{icon}</span><small>{e(r["type"]) if ok(r["type"]) else ""}</small></div>'
+    return (f'<div class="card">{thumb}{badge}<div class="p">{logic.fmt_money(r["price"])}</div>'
             f'<div class="t">{e(title)}</div><div class="m">{meta}</div><div class="loc">{loc}</div>'
             f'<div class="sub">{sub}</div></div>')
 
@@ -275,7 +300,9 @@ def ranking(counts: pd.Series) -> str:
         f'<div class="bar"><i style="width:{n / top * 100:.0f}%"></i></div></div>' for name, n in counts.items())
 
 
+@st.fragment
 def grid(df: pd.DataFrame, prefix: str, ncols: int = 3):
+    """Listing cards. A fragment, so pressing Compare redraws only the cards, not the whole page."""
     cmp_ids = st.session_state.setdefault("cmp", [])
     rows = list(df.iterrows())
     for i in range(0, len(rows), ncols):
@@ -284,14 +311,15 @@ def grid(df: pd.DataFrame, prefix: str, ncols: int = 3):
             with col.container(key=f"item_{prefix}_{r['id']}"):
                 st.markdown(card_html(r), unsafe_allow_html=True)
                 b1, b2 = st.columns(2)
-                if b1.button(t("view"), key=f"{prefix}_v_{r['id']}", use_container_width=True, type="primary"):
+                if b1.button(t("view"), key=f"{prefix}_v_{r['id']}", width="stretch", type="primary"):
                     st.session_state["sel"] = r["id"]
-                    st.switch_page(pg("Listing"))
+                    st.session_state["_go"] = "Listing"
+                    st.rerun()  # whole app; setup() on the next run opens the listing page
                 added = r["id"] in cmp_ids
                 if b2.button(t("in_cmp") if added else t("add_cmp"), key=f"{prefix}_c_{r['id']}",
-                             use_container_width=True, disabled=added or len(cmp_ids) >= 4):
+                             width="stretch", disabled=added or len(cmp_ids) >= 4):
                     cmp_ids.append(r["id"])
-                    st.rerun()
+                    st.rerun(scope="fragment")
 
 
 @st.cache_resource(show_spinner=False)
@@ -321,8 +349,21 @@ def neighborhood_map(mf: pd.DataFrame, key: str):
     fig = px.scatter_map(d, map_style=style, **kw) if hasattr(px, "scatter_map") else \
         px.scatter_mapbox(d, mapbox_style=style, **kw)
     fig.update_layout(height=470, margin=dict(l=0, r=0, t=0, b=0))
-    ev = st.plotly_chart(fig, use_container_width=True, on_select="rerun", selection_mode="points", key=key)
+    ev = st.plotly_chart(fig, width="stretch", on_select="rerun", selection_mode="points", key=key)
     pts = (ev or {}).get("selection", {}).get("points", []) if hasattr(ev, "get") else []
     if pts and pts[0].get("customdata"):
         return pts[0]["customdata"][0]
     return None
+
+
+@st.cache_data(show_spinner=False, max_entries=64)
+def semantic_scores(query: str) -> pd.Series:
+    """Embedding similarity per listing, cached per query so changing a filter does not re-run the model."""
+    import semantic
+    return semantic.scores(semantic_index(), query)
+
+
+def debug_time(start: float):
+    """Show the page-run time when AQARAK_DEBUG=1 is set in .env."""
+    if os.getenv("AQARAK_DEBUG") == "1":
+        st.caption(f"⏱ page run: {time.perf_counter() - start:.2f}s")

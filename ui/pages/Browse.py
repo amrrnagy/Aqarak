@@ -1,9 +1,12 @@
+import time
+
 import pandas as pd
 import streamlit as st
 
 import lib, logic, semantic
 from lib import t
 
+_t0 = time.perf_counter()
 lib.setup("Aqarak · Browse")
 df = lib.listings()
 lib.need_data(df)
@@ -39,10 +42,9 @@ if not demo:
 scores = None
 if use_smart:
     with st.spinner(t("smart_loading")):
-        scores = semantic.scores(lib.semantic_index(), q)
+        scores = lib.semantic_scores(q)
 elif q:
-    hay = f[["title", "city", "area", "type", "developer"]].astype(str).agg(" ".join, axis=1).str.lower()
-    f = f[hay.str.contains(q.lower(), regex=False)]
+    f = f[f["hay"].str.contains(q.lower(), regex=False)]
 if city != t("all"): f = f[f["city"] == city]
 if typ != t("all"): f = f[f["type"] == typ]
 f = f[f["price"].between(lo, hi) & (f["size"].between(slo, shi) | f["size"].isna())]
@@ -83,3 +85,4 @@ st.caption(f"{len(f):,} {t('results')} · {t('page')} {p}/{pages}")
 if f.empty:
     st.info(t("no_results"))
 lib.grid(f.iloc[(p - 1) * PAGE: p * PAGE], "br")
+lib.debug_time(_t0)
