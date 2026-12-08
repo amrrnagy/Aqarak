@@ -23,6 +23,7 @@ class Listing(BaseModel):
     installment_years: Optional[float] = None
     description: Optional[str] = None
     property_type: Optional[str] = None
+    is_synthetic: bool = False
 
 
 class Developer(BaseModel):

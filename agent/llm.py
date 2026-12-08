@@ -1,9 +1,12 @@
-"""Provider-neutral language model contract with OpenAI and Gemini adapters."""
+"""Provider-neutral language model contract with OpenAI, Gemini and OpenRouter adapters,
+plus an optional backup-model wrapper that is configured from the .env file."""
 
 import json
 import logging
 import os
+import time
 from abc import ABC, abstractmethod
+from pathlib import Path
 from typing import Any, Mapping, Optional, Sequence
 
 from pydantic import BaseModel, Field
@@ -297,31 +300,142 @@ class GeminiChatClient(LLMClient):
         return normalized
 
 
-def create_llm_client() -> LLMClient:
-    """Load dotenv configuration and construct the selected provider client."""
+class FallbackLLMClient(LLMClient):
+    """Try the primary model first and move to a backup when it fails.
+
+    A model that just failed (rate limit, outage, bad response) is skipped for
+    ``cooldown_seconds`` so every chat turn does not wait for it again. If every
+    model is cooling down, they are all tried again in order.
+    """
+
+    def __init__(
+        self,
+        clients: Sequence[tuple[str, LLMClient]],
+        cooldown_seconds: float = 60.0,
+    ) -> None:
+        if not clients:
+            raise LLMConfigurationError("At least one LLM client is required")
+        self._clients = list(clients)
+        self._cooldown = cooldown_seconds
+        self._blocked_until: dict[str, float] = {}
+        self.last_used: Optional[str] = None
+
+    def chat(
+        self,
+        messages: Sequence[Mapping[str, Any]],
+        tools: Sequence[Mapping[str, Any]] = (),
+    ) -> LLMResponse:
+        """Return the first successful response, trying models in priority order."""
+        now = time.monotonic()
+        ready = [c for c in self._clients if self._blocked_until.get(c[0], 0.0) <= now]
+        last_error: Optional[Exception] = None
+        for label, client in ready or self._clients:
+            try:
+                response = client.chat(messages, tools)
+            except LLMConfigurationError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - any provider failure triggers the backup
+                last_error = exc
+                self._blocked_until[label] = time.monotonic() + self._cooldown
+                logger.warning(
+                    "LLM model failed; trying the next one",
+                    extra={"model_label": label, "error_type": type(exc).__name__},
+                )
+                continue
+            self.last_used = label
+            if label != self._clients[0][0]:
+                logger.warning("Answered with a backup model", extra={"model_label": label})
+            return response
+        raise LLMProviderError(
+            "All configured language models failed.",
+            status_code=getattr(last_error, "status_code", None),
+        ) from last_error
+
+
+_OPENAI_COMPATIBLE_URLS = {
+    "groq": "https://api.groq.com/openai/v1",
+    "openrouter": "https://openrouter.ai/api/v1",
+}
+_SUPPORTED_PROVIDERS = "openai, gemini, groq, openrouter"
+
+
+def _build_client(provider: str, api_key: str, model: str) -> LLMClient:
+    """Construct one provider client; raises LLMConfigurationError when unusable."""
+    provider = provider.strip().lower()
+    if provider == "openai":
+        return OpenAIChatClient(api_key=api_key, model=model)
+    if provider in _OPENAI_COMPATIBLE_URLS:
+        return OpenAIChatClient(
+            api_key=api_key,
+            model=model,
+            base_url=_OPENAI_COMPATIBLE_URLS[provider],
+            provider=provider,
+        )
+    if provider == "gemini":
+        return GeminiChatClient(api_key=api_key, model=model)
+    raise LLMConfigurationError(
+        f"Unsupported LLM_PROVIDER {provider!r}; configured providers: {_SUPPORTED_PROVIDERS}"
+    )
+
+
+def _load_env() -> None:
     try:
         from dotenv import load_dotenv
     except ImportError as exc:
         raise LLMConfigurationError(
             "python-dotenv is required to load LLM configuration"
         ) from exc
+    # Always read the project-root .env, whatever folder the app was started from,
+    # so the key never has to be typed again.
+    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
     load_dotenv()
 
-    # ASSUMPTION: OpenAI is used only when LLM_PROVIDER is unset; Gemini is selectable explicitly.
-    provider = os.getenv("LLM_PROVIDER", "openai").strip().lower()
-    api_key = os.getenv("LLM_API_KEY", "")
-    model = os.getenv("LLM_MODEL", "")
-    if provider == "openai":
-        return OpenAIChatClient(api_key=api_key, model=model)
-    if provider == "groq":
-        return OpenAIChatClient(
-            api_key=api_key,
-            model=model,
-            base_url="https://api.groq.com/openai/v1",
-            provider="groq",
-        )
-    if provider == "gemini":
-        return GeminiChatClient(api_key=api_key, model=model)
-    raise LLMConfigurationError(
-        f"Unsupported LLM_PROVIDER {provider!r}; configured providers: openai, gemini, groq"
-    )
+
+def _client_from_env(prefix: str, default_provider: str = "openai") -> LLMClient:
+    provider = os.getenv(f"{prefix}_PROVIDER", default_provider).strip().lower()
+    api_key = os.getenv(f"{prefix}_API_KEY", "")
+    model = os.getenv(f"{prefix}_MODEL", "")
+    return _build_client(provider, api_key, model)
+
+
+def create_llm_client() -> LLMClient:
+    """Build the primary model from ``LLM_*`` and optional backups from ``LLM_BACKUP*``.
+
+    .env example::
+
+        LLM_PROVIDER=gemini
+        LLM_API_KEY=...
+        LLM_MODEL=gemini-3.8-flash
+        LLM_BACKUP_PROVIDER=groq
+        LLM_BACKUP_API_KEY=...
+        LLM_BACKUP_MODEL=openai/gpt-oss-120b
+    """
+    _load_env()
+
+    # ASSUMPTION: OpenAI is used only when LLM_PROVIDER is unset; others are selectable explicitly.
+    backups: list[tuple[str, LLMClient]] = []
+    for prefix in ("LLM_BACKUP", "LLM_BACKUP2"):
+        if not os.getenv(f"{prefix}_API_KEY", "").strip():
+            continue
+        try:
+            backups.append((prefix.lower(), _client_from_env(prefix, default_provider="groq")))
+        except LLMConfigurationError as exc:
+            logger.warning("Ignoring backup model: %s", exc)
+
+    try:
+        primary = _client_from_env("LLM")
+    except LLMConfigurationError:
+        if not backups:
+            raise
+        logger.warning("Primary model is not configured; using the backup model instead")
+        return backups[0][1] if len(backups) == 1 else FallbackLLMClient(backups, _cooldown())
+    if not backups:
+        return primary
+    return FallbackLLMClient([("primary", primary), *backups], _cooldown())
+
+
+def _cooldown() -> float:
+    try:
+        return float(os.getenv("LLM_COOLDOWN_SECONDS", "60"))
+    except ValueError:
+        return 60.0
