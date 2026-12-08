@@ -8,8 +8,16 @@ from typing import Any, Optional, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from agent import fallbacks
+from agent.aliases import AliasIndex, Resolution, load_aliases
 from agent.guardrails import NumericGuardrailError, verify_numeric_claims
-from agent.llm import LLMClient, LLMToolCall, create_llm_client
+from agent.llm import (
+    LLMClient,
+    LLMProviderError,
+    LLMResponseError,
+    LLMToolCall,
+    create_llm_client,
+)
 from agent.memory import MemoryStore, SessionMemory, SessionState
 from agent.planner import Planner
 from agent.tools.compare_plans import compare_plans
@@ -32,6 +40,9 @@ from rag.retriever import HybridRetriever
 
 logger = logging.getLogger(__name__)
 SYSTEM_PROMPT_PATH = Path(__file__).parent / "prompts" / "system.md"
+# When every configured model fails, answer from retrieval alone instead of erroring.
+_LLM_UNAVAILABLE = (LLMProviderError, LLMResponseError)
+_MAX_DEGRADED_LISTINGS = 5
 
 
 class _ToolArguments(BaseModel):
@@ -83,6 +94,14 @@ class AgentExecutionError(RuntimeError):
     """Raised when the model or agent cannot safely complete a turn."""
 
 
+class _PlaceNotes:
+    """Names the user gave that are not in the data, and close spellings to suggest."""
+
+    def __init__(self) -> None:
+        self.unrecognized: list[str] = []
+        self.did_you_mean: dict[str, list[str]] = {}
+
+
 class Agent:
     """Run one user turn against the configured LLM and deterministic tools."""
 
@@ -91,10 +110,12 @@ class Agent:
         llm_client: Optional[LLMClient] = None,
         memory: Optional[MemoryStore] = None,
         retriever: Optional[HybridRetriever] = None,
+        aliases: Optional[AliasIndex] = None,
     ) -> None:
         self._llm_client = llm_client if llm_client is not None else create_llm_client()
         self._memory = memory if memory is not None else SessionMemory()
         self._retriever = retriever if retriever is not None else HybridRetriever()
+        self._aliases = aliases if aliases is not None else load_aliases()
         self._planner = Planner(self._llm_client)
         self._system_prompt = SYSTEM_PROMPT_PATH.read_text(encoding="utf-8")
 
@@ -104,12 +125,23 @@ class Agent:
             raise ValueError("message must not be empty")
         started = time.perf_counter()
         state = self._memory.get_state(request.session_id)
-        calls = self._planner.plan(request.message, request.language, state)
+        resolution = self._aliases.resolve(request.message)
+        try:
+            calls = self._planner.plan(
+                request.message,
+                request.language,
+                state,
+                entities=resolution.by_kind or None,
+            )
+        except _LLM_UNAVAILABLE:
+            logger.warning("Planner model unavailable; answering from retrieval only")
+            return self._degraded_reply(request, resolution, started)
         self._memory.add_message(request.session_id, "user", request.message)
 
+        notes = _PlaceNotes()
         tool_outputs: list[Any] = []
         for call in calls:
-            output = self._execute(call, request, state)
+            output = self._execute(call, request, state, resolution, notes)
             tool_outputs.append(output)
             serialized = self._json_value(output)
             self._memory.add_message(
@@ -119,19 +151,29 @@ class Agent:
                 tool_name=call.name,
             )
 
+        summary = self._retrieval_summary(calls, tool_outputs, resolution, notes)
         previous_outputs = self._previous_tool_outputs(state)
-        verified_outputs = previous_outputs + tool_outputs
-        reply = self._synthesize(request, verified_outputs)
-        verification = verify_numeric_claims(reply, verified_outputs)
-        if not verification.verified:
-            logger.warning(
-                "Regenerating reply with unsupported numeric claims",
-                extra={"unsupported_count": len(verification.unsupported_numbers)},
-            )
-            reply = self._regenerate(
-                request, verified_outputs, reply, verification.unsupported_numbers
-            )
+        verified_outputs = previous_outputs + tool_outputs + [summary]
+        try:
+            reply = self._synthesize(request, verified_outputs)
+            if not reply:
+                reply = self._fallback_text(request, summary)
             verification = verify_numeric_claims(reply, verified_outputs)
+            if not verification.verified:
+                logger.warning(
+                    "Regenerating reply with unsupported numeric claims",
+                    extra={"unsupported_count": len(verification.unsupported_numbers)},
+                )
+                reply = self._regenerate(
+                    request, verified_outputs, reply, verification.unsupported_numbers
+                )
+                verification = verify_numeric_claims(reply, verified_outputs)
+        except _LLM_UNAVAILABLE:
+            logger.warning("Answer model unavailable; answering from retrieval only")
+            return self._degraded_reply(
+                request, resolution, started, calls=calls, tool_outputs=tool_outputs,
+                user_message_logged=True,
+            )
         if not verification.verified:
             raise NumericGuardrailError(verification.unsupported_numbers)
 
@@ -157,10 +199,122 @@ class Agent:
             latency_ms=latency_ms,
         )
 
+    def _fallback_text(self, request: ChatRequest, summary: dict[str, Any]) -> str:
+        """Fixed reply for an empty model answer: 'nothing found' or a rephrase request."""
+        info = summary["retrieval_summary"]
+        if info["status"] == "no_results":
+            return fallbacks.no_results_message(
+                request.language, info["understood_as"], info["did_you_mean"]
+            )
+        return fallbacks.empty_reply_message(request.language)
+
+    def _degraded_reply(
+        self,
+        request: ChatRequest,
+        resolution: Resolution,
+        started: float,
+        calls: Optional[list[LLMToolCall]] = None,
+        tool_outputs: Optional[list[Any]] = None,
+        user_message_logged: bool = False,
+    ) -> ChatResponse:
+        """No language model is reachable: show retrieval results with a fixed message."""
+        if tool_outputs is None:
+            calls, tool_outputs = [], []
+            filters: dict[str, Any] = {}
+            areas = resolution.by_kind.get("neighborhood")
+            if areas:
+                filters["areas"] = areas
+            query = self._aliases.augment_query(request.message, resolution)
+            try:
+                tool_outputs = [search_listings(query, filters, self._retriever)]
+                calls = [
+                    LLMToolCall(
+                        name="search_listings",
+                        arguments={"query": query, "filters": filters},
+                    )
+                ]
+            except Exception:  # noqa: BLE001 - retrieval problems must not break the fallback
+                logger.exception("Retrieval failed while the model was unavailable")
+        listings, plans, sources = self._collect_results(tool_outputs)
+        reply = fallbacks.llm_unavailable_message(
+            request.language, bool(listings or sources)
+        )
+        if not user_message_logged:
+            self._memory.add_message(request.session_id, "user", request.message)
+        self._memory.add_message(request.session_id, "assistant", reply)
+        return ChatResponse(
+            reply=reply,
+            tool_calls_used=[call.name for call in calls],
+            sources=sources,
+            listings=listings[:_MAX_DEGRADED_LISTINGS],
+            plans=plans,
+            cached=False,
+            latency_ms=round((time.perf_counter() - started) * 1000, 2),
+        )
+
+    def _retrieval_summary(
+        self,
+        calls: list[LLMToolCall],
+        outputs: list[Any],
+        resolution: Resolution,
+        notes: "_PlaceNotes",
+    ) -> dict[str, Any]:
+        """Describe what retrieval did, so the reply can state 'nothing found' truthfully."""
+        searched = [
+            output
+            for call, output in zip(calls, outputs)
+            if call.name == "search_listings" and isinstance(output, (list, tuple))
+        ]
+        total = sum(len(output) for output in searched)
+        with_listing = sum(
+            1
+            for output in searched
+            for item in output
+            if getattr(item, "listing", None) is not None
+        )
+        status = "no_search" if not searched else ("ok" if total else "no_results")
+        return {
+            "retrieval_summary": {
+                "status": status,
+                "search_performed": bool(searched),
+                "results_found": total,
+                "listing_results": with_listing,
+                "understood_as": resolution.by_kind,
+                "unrecognized_places": list(notes.unrecognized),
+                "did_you_mean": dict(notes.did_you_mean),
+            }
+        }
+
+    def _canonical_filters(
+        self, filters: dict[str, Any], notes: "_PlaceNotes"
+    ) -> dict[str, Any]:
+        """Rewrite filter areas (English or Arabic) to the data's spelling."""
+        areas = filters.get("areas")
+        if not isinstance(areas, list) or not areas:
+            return filters
+        fixed: list[str] = []
+        for area in areas:
+            canonical, suggestions = self._aliases.canonicalize(str(area))
+            if canonical is None:
+                fixed.append(str(area))
+                notes.unrecognized.append(str(area))
+                if suggestions:
+                    notes.did_you_mean[str(area)] = suggestions
+            elif canonical not in fixed:
+                fixed.append(canonical)
+        return {**filters, "areas": fixed}
+
     def _execute(
-        self, call: LLMToolCall, request: ChatRequest, state: SessionState
+        self,
+        call: LLMToolCall,
+        request: ChatRequest,
+        state: SessionState,
+        resolution: Optional[Resolution] = None,
+        notes: Optional["_PlaceNotes"] = None,
     ) -> Any:
         """Validate and dispatch one allow-listed tool call."""
+        resolution = resolution if resolution is not None else Resolution()
+        notes = notes if notes is not None else _PlaceNotes()
         if call.name == "search_listings":
             arguments = self._parse_arguments(_SearchArguments, call)
             self._verify_numeric_inputs(
@@ -169,9 +323,10 @@ class Agent:
                 request,
                 state,
             )
-            return search_listings(
-                arguments.query, arguments.filters, self._retriever
-            )
+            # Numbers were checked above; now map names to the data's spelling.
+            filters = self._canonical_filters(arguments.filters, notes)
+            query = self._aliases.augment_query(arguments.query, resolution)
+            return search_listings(query, filters, self._retriever)
         if call.name == "installment_calc":
             arguments = self._parse_arguments(_InstallmentArguments, call)
             self._verify_numeric_inputs(call, call.arguments, request, state)
