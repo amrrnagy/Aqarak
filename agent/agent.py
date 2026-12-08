@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from agent import fallbacks
 from agent.aliases import AliasIndex, Resolution, load_aliases
+from agent.context import CURRENT_MAX_CHARS, slim, trim_history
 from agent.guardrails import NumericGuardrailError, verify_numeric_claims
 from agent.llm import (
     LLMClient,
@@ -517,7 +518,7 @@ class Agent:
             "language": request.language,
             "user_request": request.message,
             "verified_tool_outputs": [
-                self._json_value(output)
+                slim(self._json_value(output), max_chars=CURRENT_MAX_CHARS)
                 for output in tool_outputs
             ],
         }
@@ -532,9 +533,11 @@ class Agent:
     @staticmethod
     def _previous_tool_outputs(state: SessionState) -> list[Any]:
         """Load only serialized prior tool results, never prior assistant claims."""
+        # Recent, shortened outputs only (see agent/context.py): the full history made prompts
+        # grow every turn until free-tier token limits were hit.
         return [
-            json.loads(item.content)
-            for item in state.message_history
+            slim(json.loads(item.content))
+            for item in trim_history(state.message_history)
             if item.role == "tool"
         ]
 

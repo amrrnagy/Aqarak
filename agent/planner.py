@@ -5,6 +5,7 @@ import logging
 from pathlib import Path
 from typing import Any, Optional
 
+from agent.context import slim_json_text, trim_history
 from agent.llm import LLMClient, LLMToolCall
 from agent.memory import SessionState
 
@@ -146,9 +147,9 @@ class Planner:
         messages: list[dict[str, str]] = [
             {"role": "system", "content": self._system_prompt}
         ]
-        for item in state.message_history:
+        for item in trim_history(state.message_history):  # recent turns only: keeps the prompt small
             if item.role == "tool":
-                content = f"Verified tool output ({item.tool_name}): {item.content}"
+                content = f"Verified tool output ({item.tool_name}): {slim_json_text(item.content)}"
                 messages.append({"role": "assistant", "content": content})
             else:
                 messages.append({"role": item.role, "content": item.content})

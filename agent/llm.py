@@ -337,9 +337,13 @@ class FallbackLLMClient(LLMClient):
             except Exception as exc:  # noqa: BLE001 - any provider failure triggers the backup
                 last_error = exc
                 self._blocked_until[label] = time.monotonic() + self._cooldown
+                cause = exc.__cause__ or exc
                 logger.warning(
-                    "LLM model failed; trying the next one",
-                    extra={"model_label": label, "error_type": type(exc).__name__},
+                    "LLM model %s failed (status=%s): %s | %s",
+                    label,
+                    getattr(exc, "status_code", None),
+                    exc,
+                    str(cause)[:300],
                 )
                 continue
             self.last_used = label
