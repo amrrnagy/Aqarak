@@ -1,6 +1,7 @@
 """Assistant loop for tool planning, deterministic execution, and guarded replies."""
 
 import json
+import os
 import logging
 import time
 from pathlib import Path
@@ -126,6 +127,7 @@ class Agent:
         started = time.perf_counter()
         state = self._memory.get_state(request.session_id)
         resolution = self._aliases.resolve(request.message)
+        plan_start = time.perf_counter()
         try:
             calls = self._planner.plan(
                 request.message,
@@ -136,8 +138,10 @@ class Agent:
         except _LLM_UNAVAILABLE:
             logger.warning("Planner model unavailable; answering from retrieval only")
             return self._degraded_reply(request, resolution, started)
+        plan_s = time.perf_counter() - plan_start
         self._memory.add_message(request.session_id, "user", request.message)
 
+        tools_start = time.perf_counter()
         notes = _PlaceNotes()
         tool_outputs: list[Any] = []
         for call in calls:
@@ -151,9 +155,11 @@ class Agent:
                 tool_name=call.name,
             )
 
+        tools_s = time.perf_counter() - tools_start
         summary = self._retrieval_summary(calls, tool_outputs, resolution, notes)
         previous_outputs = self._previous_tool_outputs(state)
         verified_outputs = previous_outputs + tool_outputs + [summary]
+        answer_start = time.perf_counter()
         try:
             reply = self._synthesize(request, verified_outputs)
             if not reply:
@@ -180,6 +186,17 @@ class Agent:
         self._memory.add_message(request.session_id, "assistant", reply)
         listings, plans, sources = self._collect_results(tool_outputs)
         latency_ms = round((time.perf_counter() - started) * 1000, 2)
+        # Where the time went: model planning, retrieval/tools, and the answer model (+ any retry).
+        if os.getenv("AQARAK_DEBUG") == "1":  # uvicorn hides INFO logs, so also print to the terminal
+            print(
+                f"[timing] plan={plan_s:.1f}s tools={tools_s:.1f}s "
+                f"answer={time.perf_counter() - answer_start:.1f}s total={latency_ms / 1000:.1f}s",
+                flush=True,
+            )
+        logger.info(
+            "Completed assistant turn: plan=%.1fs tools=%.1fs answer=%.1fs total=%.1fs",
+            plan_s, tools_s, time.perf_counter() - answer_start, latency_ms / 1000,
+        )
         logger.info(
             "Completed assistant turn",
             extra={
