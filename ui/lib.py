@@ -3,15 +3,20 @@ from __future__ import annotations
 
 import html
 import os
+import re
+import sys
+from pathlib import Path
 
 import pandas as pd
+import plotly.express as px
 import plotly.io as pio
 import streamlit as st
+from streamlit import config as st_config
 
 import logic
 
 T = {
- "en": dict(home="Home", browse="Browse", listing="Listing", compare="Compare", insights="Market insights",
+ "en": dict(hero="Find your next home in Egypt", hero_sub="Search listings, compare prices and plan your instalments.", home="Home", browse="Browse", listing="Listing", compare="Compare", insights="Market insights",
   chat="Chat", search_ph="Search area, city, developer…", search="Search", kpi_listings="Listings",
   kpi_ppsqm="Median price / sqm", kpi_cities="Cities", featured="Featured listings", top_areas="Top neighborhoods (median price / sqm)",
   top_devs="Top developers (by listings)", city="City", area="Neighborhood", type="Type", price="Price (EGP)",
@@ -35,7 +40,7 @@ T = {
   map_nocoords="neighborhoods have no coordinates and are not shown.", map_clear="Clear map selection", map_on="Showing only",
   smart="Smart search (AI)", smart_help="Finds listings by meaning, in Arabic or English.", s_relevance="Best match",
   smart_missing="Smart search needs: pip install sentence-transformers. Using plain text search.", smart_loading="Preparing smart search (first time only)…"),
- "ar": dict(home="الرئيسية", browse="تصفح", listing="العقار", compare="مقارنة", insights="تحليلات السوق",
+ "ar": dict(hero="اعثر على بيتك القادم في مصر", hero_sub="ابحث في العقارات وقارن الأسعار وخطط لأقساطك.", home="الرئيسية", browse="تصفح", listing="العقار", compare="مقارنة", insights="تحليلات السوق",
   chat="المساعد", search_ph="ابحث عن منطقة، مدينة، مطوّر…", search="بحث", kpi_listings="عدد العقارات",
   kpi_ppsqm="متوسط سعر المتر", kpi_cities="المدن", featured="عقارات مميزة", top_areas="أهم المناطق (وسيط سعر المتر)",
   top_devs="أهم المطورين (حسب عدد العقارات)", city="المدينة", area="المنطقة", type="النوع", price="السعر (جنيه)",
@@ -62,39 +67,119 @@ T = {
 }
 
 BASE = """
-@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap');
-html, body, .stApp, [class*="css"] { font-family: 'Cairo', sans-serif; }
+@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap');
+html, body, .stApp, .stApp button, .stApp input, .stApp textarea { font-family: 'Cairo', sans-serif; }
+.stApp { background: var(--bg); color: var(--fg); }
+[data-testid="stHeader"] { background: transparent; }
 [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stSidebarNav"] { display: none; }
-.block-container { max-width: 1200px; padding-top: 1rem; }
-.logo { font-size: 2rem; }
-.brand { text-align:center; font-size: 2.2rem; font-weight: 700; color: var(--head); letter-spacing: .5px; }
-.brand span { color: #C8963E; }
-.kpi { border-radius: 16px; padding: .9rem 1.1rem; background: linear-gradient(135deg,#0B2545,#13315C); color:#fff; margin-bottom:.6rem; }
-.kpi .v { font-size: 1.7rem; font-weight: 700; }
-.kpi .l { opacity:.8; font-size:.9rem; }
-.card { border:1px solid var(--border); border-radius:16px; padding:1rem; background:var(--card); box-shadow:0 2px 8px var(--shadow); margin-bottom:.4rem; min-height:170px; }
-.card .p { font-size:1.25rem; font-weight:700; color:var(--head); }
-.card .m { color:var(--muted); margin:.2rem 0; }
-.card .loc { color:#C8963E; font-weight:600; }
-.card .sub { color:var(--muted); font-size:.85rem; margin-top:.3rem; }
-.badge { display:inline-block; background:#FEF3C7; color:#92400E; border-radius:999px; padding:.05rem .6rem; font-size:.75rem; font-weight:600; margin-bottom:.3rem; }
+.block-container { max-width: 1160px; padding-top: 3.5rem; }
 h1,h2,h3 { color: var(--head); }
+[data-testid="stPlotlyChart"] { border-radius: 16px; overflow: hidden; }
+.stApp [data-testid="stMultiSelect"] input { background: transparent !important; }
+.stApp [data-testid="stMultiSelect"] div:has(> input), .stApp [data-testid="stMultiSelect"] [data-baseweb="select"] div { background: transparent !important; }
+.stApp h3 { font-size: 1.25rem; font-weight: 800; }
+
+/* header */
+.brand { font-size: 1.7rem; font-weight: 800; color: var(--head); white-space: nowrap; }
+.brand span { color: var(--gold); }
+.st-key-nav { background: var(--card); border: 1px solid var(--border); border-radius: 999px; padding: .35rem; box-shadow: 0 4px 14px var(--shadow); margin-bottom: 1rem; }
+[class*="st-key-nav_"] a, .st-key-chat_link a { justify-content: center; border-radius: 999px; padding: .4rem .8rem; transition: background .15s; }
+[class*="st-key-nav_"] a:hover { background: var(--soft); }
+[class*="st-key-nav_on_"] a, [class*="st-key-nav_on_"] a:hover { background: var(--primary); }
+.stApp [class*="st-key-nav_on_"] a * { color: var(--on-primary) !important; }
+.st-key-chat_link a { border: 1px solid var(--primary); }
+
+/* buttons */
+.stApp [data-testid^="stBaseButton-secondary"] { border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--fg); font-weight: 600; min-height: 2.6rem; transition: all .15s; }
+.stApp [data-testid^="stBaseButton-secondary"]:hover:enabled { border-color: var(--primary); color: var(--primary); transform: translateY(-1px); }
+.stApp [data-testid^="stBaseButton-primary"] { border-radius: 999px; border: 1px solid var(--primary); background: var(--primary); color: var(--on-primary); font-weight: 700; min-height: 2.6rem; transition: all .15s; }
+.stApp [data-testid^="stBaseButton-primary"]:hover { filter: brightness(1.1); transform: translateY(-1px); }
+.stApp [data-testid^="stBaseButton-primary"] p { color: var(--on-primary) !important; }
+.stApp button:disabled { opacity: .5; }
+.stApp button:focus-visible, .stApp a:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+
+/* home hero + search */
+.hero { background: linear-gradient(135deg,#0F2A43,#0F766E); border-radius: 22px; padding: 2rem 2.2rem; margin-bottom: .8rem; }
+.hero .h { font-size: 1.9rem; font-weight: 800; color: #fff; line-height: 1.35; }
+.hero .s { color: #D7ECE9; margin-top: .3rem; }
+[data-testid="stForm"] { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: .8rem; box-shadow: 0 4px 14px var(--shadow); }
+
+/* KPIs and cards */
+.kpi { border-radius: 18px; padding: .9rem 1.2rem; background: var(--card); border: 1px solid var(--border); border-inline-start: 5px solid var(--gold); box-shadow: 0 4px 14px var(--shadow); margin-bottom: .6rem; }
+.kpi .v { font-size: 1.6rem; font-weight: 800; color: var(--head); }
+.kpi .l { color: var(--muted); font-size: .9rem; }
+[class*="st-key-item_"], [class*="st-key-panel_"] { background: var(--card); border: 1px solid var(--border); border-radius: 18px; box-shadow: 0 4px 14px var(--shadow); padding: 1rem 1.1rem; }
+[class*="st-key-item_"]:hover { border-color: var(--primary); }
+.card { min-height: 175px; }
+.rank { margin-bottom: .75rem; }
+.rank .r { display: flex; justify-content: space-between; gap: .5rem; font-weight: 600; font-size: .92rem; color: var(--fg); }
+.rank .bar { height: 6px; border-radius: 9px; background: var(--soft); margin-top: .25rem; }
+.rank .bar i { display: block; height: 100%; border-radius: 9px; background: var(--primary); }
+.card .p { font-size: 1.35rem; font-weight: 800; color: var(--primary); }
+.card .t { color: var(--head); font-weight: 700; }
+.card .m { color: var(--muted); margin: .2rem 0; }
+.card .loc { color: var(--gold-text); font-weight: 700; }
+.card .sub { color: var(--muted); font-size: .85rem; margin-top: .6rem; border-top: 1px solid var(--border); padding-top: .5rem; }
+.badge { display: inline-block; background: #FEF3C7; color: #92400E; border-radius: 999px; padding: .05rem .6rem; font-size: .75rem; font-weight: 600; margin-bottom: .3rem; }
+
+@media (max-width: 640px) {
+  .st-key-nav { border-radius: 18px; }
+  .st-key-nav [data-testid="stHorizontalBlock"] { flex-direction: row; flex-wrap: wrap; gap: .25rem; }
+  .st-key-nav [data-testid="stColumn"] { min-width: calc(33% - .25rem); width: auto; flex: 1 1 0; }
+  .hero { padding: 1.3rem; }
+  .hero .h { font-size: 1.4rem; }
+}
 """
-LIGHT = "--bg:#FFFFFF;--fg:#1E293B;--head:#0B2545;--card:#FFFFFF;--border:#E3E8EF;--muted:#475569;--shadow:rgba(11,37,69,.06);"
-DARK = "--bg:#0E1117;--fg:#E6EDF3;--head:#F1F5F9;--card:#161B22;--border:#30363D;--muted:#9AA7B4;--shadow:rgba(0,0,0,.4);"
-DARK_WIDGETS = """
-.stApp, [data-testid="stHeader"] { background: var(--bg); }
+LIGHT = "--bg:#F7F5F0;--fg:#1E293B;--head:#0F2A43;--card:#FFFFFF;--border:#E5E0D5;--muted:#526071;--shadow:rgba(15,42,67,.07);--primary:#0F766E;--on-primary:#FFFFFF;--soft:#E6F2F0;--gold:#C8963E;--gold-text:#8A6420;"
+DARK_EXTRA = """
+[data-testid="stMultiSelect"] > div:last-child { filter: invert(.9) hue-rotate(180deg); }
+[data-testid="stDataFrame"], [data-testid="stTable"], [data-testid="stPlotlyChart"] { filter: invert(.9) hue-rotate(180deg); }
+[class*="st-key-panel_"] [data-testid="stPlotlyChart"] { filter: none; }
+"""
+DARK = "--bg:#0E1620;--fg:#E6EDF3;--head:#F1F5F9;--card:#172231;--border:#2B3A4D;--muted:#9FB0C3;--shadow:rgba(0,0,0,.35);--primary:#2DD4BF;--on-primary:#06231F;--soft:#1F3042;--gold:#D9AA55;--gold-text:#E4BC72;"
+WIDGETS = """
 .stApp p, .stApp label, .stApp li, .stApp h1, .stApp h2, .stApp h3, .stApp h4, [data-testid="stMetricValue"],
 [data-testid="stMetricLabel"], [data-testid="stCaptionContainer"], [data-testid="stWidgetLabel"] * { color: var(--fg) !important; }
 input, textarea, [data-baseweb="select"] > div, [data-baseweb="input"] > div, [data-baseweb="base-input"] {
-  background:#161B22 !important; color:var(--fg) !important; border-color:var(--border) !important; }
-[data-baseweb="popover"] *, [role="listbox"] * { background:#161B22; color:var(--fg); }
-.stButton > button { background:#161B22; color:var(--fg); border:1px solid var(--border); }
-.stButton > button[kind="primary"] { background:#C8963E; color:#0E1117; border-color:#C8963E; }
-[data-testid="stDataFrame"], [data-testid="stTable"] { filter: invert(.92) hue-rotate(180deg); }
+  background: var(--card) !important; color: var(--fg) !important; border-color: var(--border) !important; }
+[data-baseweb="popover"] *, [role="listbox"] * { background: var(--card); color: var(--fg); }
 [data-testid="stVerticalBlockBorderWrapper"] { border-color: var(--border); }
+[data-testid="stTextInputRootElement"], [data-testid="stTextInput"] [data-baseweb] { border-color: var(--border) !important; }
+input::placeholder, textarea::placeholder { color: var(--muted) !important; opacity: 1; }
+[data-baseweb="select"] svg { fill: var(--fg); }
+[data-baseweb="select"] div { background-color: var(--card) !important; }
+[data-testid="stTextInputRootElement"], [data-testid="stSelectbox"] div:has(> input) {
+  background: var(--card) !important; border-color: var(--border) !important; }
+[data-testid="stSelectbox"] button, [data-testid="stSelectbox"] svg { color: var(--fg) !important; }
 """
-RTL = ".stApp { direction: rtl; } .stApp p, .stApp label, .stApp h1, .stApp h2, .stApp h3, .card, .kpi { text-align: right; }"
+RTL = ".stApp { direction: rtl; } [data-testid='stCheckbox'] label > div:first-of-type { direction: ltr; } .stApp p, .stApp label, .stApp h1, .stApp h2, .stApp h3, .card, .kpi, .hero { text-align: right; }"
+
+
+# Streamlit's own widgets (tables, charts, multiselect) take their colors from its theme, not from CSS.
+# Setting it here means they never fall back to the computer's black theme, with or without config.toml.
+THEME = {
+    "theme.base": "light",
+    "theme.primaryColor": "#0F766E",
+    "theme.backgroundColor": "#EEF7F5",           # soft mint: tables, charts, inputs
+    "theme.secondaryBackgroundColor": "#DCEFEB",  # table headers, menus
+    "theme.textColor": "#0F2A43",
+    "theme.borderColor": "#C5E0DA",
+    "theme.dataframeHeaderBackgroundColor": "#CDE7E2",
+    "theme.chartCategoricalColors": ["#0F766E", "#C8963E", "#3B6EA8", "#C8605A", "#7C5C99"],
+}
+
+
+def apply_theme():
+    changed = False
+    for key, value in THEME.items():
+        try:
+            if st_config.get_option(key) != value:
+                st_config.set_option(key, value)
+                changed = True
+        except Exception:  # option not known to this Streamlit version
+            pass
+    if changed:
+        st.rerun()  # the browser picks up the theme on the next run
 
 
 pg = logic.page_path  # page file lookup that ignores number prefixes
@@ -109,7 +194,7 @@ def dark() -> bool:
 
 
 def accent() -> str:
-    return "#7FB2E5" if dark() else "#0B2545"
+    return "#2DD4BF" if dark() else "#0F766E"
 
 
 def _toggle_dark():
@@ -126,27 +211,29 @@ def _set_lang():
 
 def setup(title: str = "Aqarak"):
     st.set_page_config(page_title=title, page_icon="🏠", layout="wide", initial_sidebar_state="collapsed")
+    apply_theme()
+    px.defaults.color_discrete_sequence = THEME["theme.chartCategoricalColors"]  # charts split by city etc.
     pio.templates.default = "plotly_dark" if dark() else "plotly_white"
-    css = f":root{{{DARK if dark() else LIGHT}}}{BASE}{DARK_WIDGETS if dark() else ''}{RTL if lang() == 'ar' else ''}"
+    css = f":root{{{DARK if dark() else LIGHT}}}{BASE}{WIDGETS}{DARK_EXTRA if dark() else ''}{RTL if lang() == 'ar' else ''}"
     st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
-    c1, c2, c3 = st.columns([1.3, 3, 1.3], vertical_alignment="center")
-    with c1:
-        st.markdown('<div class="logo">🏠</div>', unsafe_allow_html=True)
-        st.radio("lang", ["English", "العربية"], index=0 if lang() == "en" else 1, horizontal=True,
-                 label_visibility="collapsed", key="lang_radio", on_change=_set_lang)
-    with c2:
-        st.markdown('<div class="brand">Aqa<span>rak</span> · عقارك</div>', unsafe_allow_html=True)
-    with c3:
-        b1, b2 = st.columns([3, 1])
-        b1.page_link(pg("Chat"), label=t("chat"), icon="💬", use_container_width=True)
-        b2.button("☀️" if dark() else "🌙", key="theme_btn", on_click=_toggle_dark, help="Dark / Light")
-    n = st.columns(5)
-    n[0].page_link("app.py", label=t("home"), icon="🏠")
-    n[1].page_link(pg("Browse"), label=t("browse"), icon="🔎")
-    n[2].page_link(pg("Listing"), label=t("listing"), icon="🏢")
-    n[3].page_link(pg("Compare"), label=t("compare"), icon="⚖️")
-    n[4].page_link(pg("Insights"), label=t("insights"), icon="📊")
-    st.divider()
+    # which page called setup(), so the menu can highlight it
+    current = re.sub(r"^\d+[_ -]*", "", Path(sys._getframe(1).f_code.co_filename).stem).lower()
+    c1, c2, c3, c4 = st.columns([3, 1.7, 1.2, .6], vertical_alignment="center")
+    c1.markdown('<div class="brand">🏠 Aqa<span>rak</span> · عقارك</div>', unsafe_allow_html=True)
+    c2.radio("lang", ["English", "العربية"], index=0 if lang() == "en" else 1, horizontal=True,
+             label_visibility="collapsed", key="lang_radio", on_change=_set_lang)
+    with c3.container(key="chat_link"):
+        st.page_link(pg("Chat"), label=t("chat"), icon="💬", use_container_width=True)
+    c4.button("☀️" if dark() else "🌙", key="theme_btn", on_click=_toggle_dark, help="Dark / Light",
+              use_container_width=True)
+    items = [("app", "app.py", "home", "🏠")] + [
+        (name.lower(), pg(name), key, icon) for name, key, icon in (
+            ("Browse", "browse", "🔎"), ("Listing", "listing", "🏢"),
+            ("Compare", "compare", "⚖️"), ("Insights", "insights", "📊"))]
+    with st.container(key="nav"):
+        for col, (stem, path, key, icon) in zip(st.columns(len(items)), items):
+            with col.container(key=f"nav_{'on' if stem == current else 'off'}_{key}"):
+                st.page_link(path, label=t(key), icon=icon, use_container_width=True)
 
 
 @st.cache_data(show_spinner=False)
@@ -176,8 +263,16 @@ def card_html(r: pd.Series) -> str:
     sub = f"{t('ppsqm')}: {logic.fmt_money(r['ppsqm'])}" if ok(r["ppsqm"]) else ""
     badge = f'<div class="badge">{t("demo")}</div>' if r["synthetic"] else ""
     return (f'<div class="card">{badge}<div class="p">{logic.fmt_money(r["price"])}</div>'
-            f'<div class="m">{e(title)}</div><div class="m">{meta}</div><div class="loc">{loc}</div>'
+            f'<div class="t">{e(title)}</div><div class="m">{meta}</div><div class="loc">{loc}</div>'
             f'<div class="sub">{sub}</div></div>')
+
+
+def ranking(counts: pd.Series) -> str:
+    """Names with a count and a proportional bar (plain HTML, so it follows the app's colors)."""
+    top = counts.max()
+    return "".join(
+        f'<div class="rank"><div class="r"><span>{html.escape(str(name))}</span><span>{n:,}</span></div>'
+        f'<div class="bar"><i style="width:{n / top * 100:.0f}%"></i></div></div>' for name, n in counts.items())
 
 
 def grid(df: pd.DataFrame, prefix: str, ncols: int = 3):
@@ -186,10 +281,10 @@ def grid(df: pd.DataFrame, prefix: str, ncols: int = 3):
     for i in range(0, len(rows), ncols):
         cols = st.columns(ncols)
         for col, (_, r) in zip(cols, rows[i:i + ncols]):
-            with col:
+            with col.container(key=f"item_{prefix}_{r['id']}"):
                 st.markdown(card_html(r), unsafe_allow_html=True)
                 b1, b2 = st.columns(2)
-                if b1.button(t("view"), key=f"{prefix}_v_{r['id']}", use_container_width=True):
+                if b1.button(t("view"), key=f"{prefix}_v_{r['id']}", use_container_width=True, type="primary"):
                     st.session_state["sel"] = r["id"]
                     st.switch_page(pg("Listing"))
                 added = r["id"] in cmp_ids
