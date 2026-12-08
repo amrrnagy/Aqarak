@@ -37,6 +37,7 @@ class ChromaVectorStore:
         self,
         persist_directory: Path | str,
         collection_name: str = "aqarak_knowledge",
+        embedding_function: Optional[Any] = None,
     ) -> None:
         try:
             import chromadb
@@ -48,7 +49,7 @@ class ChromaVectorStore:
         self._client = chromadb.PersistentClient(path=str(persist_directory))
         self._collection = self._client.get_or_create_collection(
             name=collection_name,
-            embedding_function=default_embedding_function(),
+            embedding_function=embedding_function or default_embedding_function(),
             metadata={"hnsw:space": "cosine"},
         )
         logger.info(

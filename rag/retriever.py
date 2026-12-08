@@ -83,13 +83,26 @@ class HybridRetriever:
 
         areas = filters.get("areas", filters.get("area"))
         if areas:
-            area_values = list(areas) if isinstance(areas, (list, tuple, set)) else [areas]
-            clauses.append(f"area IN ({', '.join('?' for _ in area_values)})")
-            parameters.extend(area_values)
-        for field in ("city", "developer", "bedrooms", "property_type"):
-            if field in filters:
-                clauses.append(f"{field} = ?")
-                parameters.append(filters[field])
+            area_values = (
+                [str(a).strip().lower() for a in areas if str(a).strip()]
+                if isinstance(areas, (list, tuple, set))
+                else [str(areas).strip().lower()]
+            )
+            if area_values:
+                clauses.append(
+                    f"LOWER(TRIM(area)) IN ({', '.join('?' for _ in area_values)})"
+                )
+                parameters.extend(area_values)
+
+        for field in ("city", "developer", "property_type"):
+            val = filters.get(field)
+            if val is not None and str(val).strip():
+                clauses.append(f"LOWER(TRIM({field})) = LOWER(TRIM(?))")
+                parameters.append(str(val))
+
+        if filters.get("bedrooms") is not None:
+            clauses.append("bedrooms = ?")
+            parameters.append(filters["bedrooms"])
 
         delivery_by = filters.get("delivery_by")
         if delivery_by is not None:
