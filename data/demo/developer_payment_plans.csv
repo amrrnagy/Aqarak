@@ -1,0 +1,65 @@
+plan_id,developer_id,developer,plan_name,down_payment_pct,installment_years,annual_rate_pct,frequency,is_synthetic
+PL-001,1,Tatweer Misr,Standard plan,10,5,0,Monthly,True
+PL-002,1,Tatweer Misr,Extended plan,10,8,0,Quarterly,True
+PL-003,2,Palm Hills Developments,Standard plan,15,5,6,Quarterly,True
+PL-004,2,Palm Hills Developments,Extended plan,5,9,0,Monthly,True
+PL-005,3,Hassan Allam Properties,Standard plan,10,6,8,Quarterly,True
+PL-006,3,Hassan Allam Properties,Extended plan,10,10,0,Quarterly,True
+PL-007,4,Amer Group,Standard plan,15,5,8,Quarterly,True
+PL-008,4,Amer Group,Extended plan,5,8,0,Quarterly,True
+PL-009,5,El Attal Holding,Standard plan,20,6,6,Quarterly,True
+PL-010,5,El Attal Holding,Extended plan,5,10,6,Quarterly,True
+PL-011,6,City Edge Developments,Standard plan,10,7,0,Monthly,True
+PL-012,6,City Edge Developments,Extended plan,10,9,0,Quarterly,True
+PL-013,7,Memaar Al Morshedy,Standard plan,15,6,8,Quarterly,True
+PL-014,7,Memaar Al Morshedy,Extended plan,10,8,0,Monthly,True
+PL-015,8,Orascom Development Egypt,Standard plan,15,7,0,Quarterly,True
+PL-016,8,Orascom Development Egypt,Extended plan,10,8,0,Monthly,True
+PL-017,9,Wadi Degla Developments,Standard plan,10,6,0,Monthly,True
+PL-018,9,Wadi Degla Developments,Extended plan,10,10,0,Monthly,True
+PL-019,10,Roya Developments,Standard plan,15,7,0,Quarterly,True
+PL-020,10,Roya Developments,Extended plan,10,9,0,Quarterly,True
+PL-021,11,Hyde Park Developments,Standard plan,10,6,6,Quarterly,True
+PL-022,11,Hyde Park Developments,Extended plan,10,8,8,Monthly,True
+PL-023,12,Inertia,Standard plan,20,6,6,Quarterly,True
+PL-024,12,Inertia,Extended plan,10,9,0,Quarterly,True
+PL-025,13,La Vista Developments,Standard plan,20,5,0,Quarterly,True
+PL-026,13,La Vista Developments,Extended plan,5,8,8,Quarterly,True
+PL-027,14,Talaat Mostafa Group,Standard plan,20,7,8,Monthly,True
+PL-028,14,Talaat Mostafa Group,Extended plan,5,10,6,Monthly,True
+PL-029,15,Emaar Misr,Standard plan,15,7,8,Monthly,True
+PL-030,15,Emaar Misr,Extended plan,5,8,0,Quarterly,True
+PL-031,16,Mountain View,Standard plan,15,6,0,Quarterly,True
+PL-032,16,Mountain View,Extended plan,5,9,0,Quarterly,True
+PL-033,17,Al Marasem Development,Standard plan,10,6,0,Monthly,True
+PL-034,17,Al Marasem Development,Extended plan,5,9,8,Quarterly,True
+PL-035,18,MNHD,Standard plan,20,5,0,Quarterly,True
+PL-036,18,MNHD,Extended plan,5,10,6,Monthly,True
+PL-037,19,Badreldin Developments,Standard plan,20,7,8,Quarterly,True
+PL-038,19,Badreldin Developments,Extended plan,5,8,0,Quarterly,True
+PL-039,20,Al Ahly Sabbour,Standard plan,10,5,0,Quarterly,True
+PL-040,20,Al Ahly Sabbour,Extended plan,5,10,8,Quarterly,True
+PL-041,21,Ora Developers,Standard plan,15,5,0,Quarterly,True
+PL-042,21,Ora Developers,Extended plan,10,9,0,Quarterly,True
+PL-043,22,SODIC,Standard plan,10,5,0,Monthly,True
+PL-044,22,SODIC,Extended plan,10,8,0,Quarterly,True
+PL-045,23,Green Valley Developments,Standard plan,20,6,0,Quarterly,True
+PL-046,23,Green Valley Developments,Extended plan,5,8,8,Monthly,True
+PL-047,24,Pyramids Developments,Standard plan,20,7,8,Monthly,True
+PL-048,24,Pyramids Developments,Extended plan,5,10,6,Quarterly,True
+PL-049,25,Seaview Developments,Standard plan,20,5,0,Monthly,True
+PL-050,25,Seaview Developments,Extended plan,10,8,8,Quarterly,True
+PL-051,26,Blue Blue,Standard plan,20,7,6,Monthly,True
+PL-052,26,Blue Blue,Extended plan,5,8,8,Quarterly,True
+PL-053,27,Horizon Developments,Standard plan,10,5,8,Quarterly,True
+PL-054,27,Horizon Developments,Extended plan,10,10,8,Quarterly,True
+PL-055,28,Misr Italia Properties,Standard plan,20,7,0,Quarterly,True
+PL-056,28,Misr Italia Properties,Extended plan,10,10,0,Quarterly,True
+PL-057,29,Grand Plaza Developments,Standard plan,15,7,0,Monthly,True
+PL-058,29,Grand Plaza Developments,Extended plan,10,9,6,Monthly,True
+PL-059,30,A Capital Holding,Standard plan,10,7,0,Quarterly,True
+PL-060,30,A Capital Holding,Extended plan,10,10,6,Monthly,True
+PL-061,31,Porto Group,Standard plan,20,6,0,Quarterly,True
+PL-062,31,Porto Group,Extended plan,10,8,8,Quarterly,True
+PL-063,32,Concrete Developments,Standard plan,15,6,0,Quarterly,True
+PL-064,32,Concrete Developments,Extended plan,10,9,0,Monthly,True
