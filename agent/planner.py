@@ -3,7 +3,7 @@
 import json
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from agent.llm import LLMClient, LLMToolCall
 from agent.memory import SessionState
@@ -136,7 +136,11 @@ class Planner:
         self._system_prompt = PROMPT_PATH.read_text(encoding="utf-8")
 
     def plan(
-        self, message: str, language: str, state: SessionState
+        self,
+        message: str,
+        language: str,
+        state: SessionState,
+        entities: Optional[dict[str, list[str]]] = None,
     ) -> list[LLMToolCall]:
         """Ask the LLM to choose from the fixed set of deterministic tools."""
         messages: list[dict[str, str]] = [
@@ -148,13 +152,19 @@ class Planner:
                 messages.append({"role": "assistant", "content": content})
             else:
                 messages.append({"role": item.role, "content": item.content})
+        request_context: dict[str, Any] = {
+            "current_request": message,
+            "language": language,
+            # Names found in the message, already in the data's own spelling
+            # (Arabic and English aliases resolved). Use them for filters and query.
+            "resolved_entities": entities or {},
+        }
         messages.append(
             {
                 "role": "user",
                 "content": json.dumps(
                     {
-                        "current_request": message,
-                        "language": language,
+                        **request_context,
                         "preferences": state.preferences.model_dump(mode="json"),
                         "saved_searches": [
                             search.model_dump(mode="json")
