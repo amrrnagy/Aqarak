@@ -24,9 +24,11 @@ from agent.memory import MemoryStore, SessionMemory, SessionState
 from agent.planner import Planner
 from agent.tools.compare_plans import compare_plans
 from agent.tools.installment_calc import installment_calc
+from agent.tools.make_chart import ChartType, make_chart
 from agent.tools.roi_estimator import roi_estimator
 from agent.tools.save_search import save_search
 from agent.tools.search_listings import search_listings
+from agent.tools.stats import developer_stats, market_stats
 from data.schemas import (
     ChatRequest,
     ChatResponse,
@@ -42,9 +44,9 @@ from rag.retriever import HybridRetriever
 
 logger = logging.getLogger(__name__)
 SYSTEM_PROMPT_PATH = Path(__file__).parent / "prompts" / "system.md"
-# When every configured model fails, answer from retrieval alone instead of erroring.
 _LLM_UNAVAILABLE = (LLMProviderError, LLMResponseError)
 _MAX_DEGRADED_LISTINGS = 5
+_MAX_PLAN_STEPS = 3
 
 
 class _ToolArguments(BaseModel):
@@ -85,6 +87,28 @@ class _SaveSearchArguments(_ToolArguments):
     filters: dict[str, Any]
 
 
+class _MarketStatsArguments(_ToolArguments):
+    city: Optional[str] = None
+    area: Optional[str] = None
+    property_type: Optional[str] = None
+
+
+class _DeveloperStatsArguments(_ToolArguments):
+    developer: Optional[str] = None
+    metric: str = "listing_count"
+    top_n: int = Field(default=10, ge=1, le=32)
+
+
+class _MakeChartArguments(_ToolArguments):
+    chart_type: ChartType
+    x: str
+    y: Optional[str] = None
+    city: Optional[str] = None
+    area: Optional[str] = None
+    property_type: Optional[str] = None
+    title: Optional[str] = None
+
+
 _ArgumentsT = TypeVar("_ArgumentsT", bound=_ToolArguments)
 
 
@@ -122,42 +146,89 @@ class Agent:
         self._system_prompt = SYSTEM_PROMPT_PATH.read_text(encoding="utf-8")
 
     def chat(self, request: ChatRequest) -> ChatResponse:
-        """Plan and execute tools, synthesize only from outputs, then verify."""
+        """Plan and execute tools iteratively, synthesize only from outputs, then verify."""
         if not request.message.strip():
             raise ValueError("message must not be empty")
         started = time.perf_counter()
         state = self._memory.get_state(request.session_id)
         resolution = self._aliases.resolve(request.message)
-        plan_start = time.perf_counter()
-        try:
-            calls = self._planner.plan(
-                request.message,
-                request.language,
-                state,
-                entities=resolution.by_kind or None,
-            )
-        except _LLM_UNAVAILABLE:
-            logger.warning("Planner model unavailable; answering from retrieval only")
-            return self._degraded_reply(request, resolution, started)
-        plan_s = time.perf_counter() - plan_start
-        self._memory.add_message(request.session_id, "user", request.message)
 
-        tools_start = time.perf_counter()
+        plan_s = 0.0
+        tools_s = 0.0
         notes = _PlaceNotes()
+        all_calls: list[LLMToolCall] = []
         tool_outputs: list[Any] = []
-        for call in calls:
-            output = self._execute(call, request, state, resolution, notes)
-            tool_outputs.append(output)
-            serialized = self._json_value(output)
-            self._memory.add_message(
-                request.session_id,
-                "tool",
-                json.dumps(serialized, ensure_ascii=False, sort_keys=True),
-                tool_name=call.name,
-            )
+        seen_signatures: set[str] = set()
+        user_logged = False
 
-        tools_s = time.perf_counter() - tools_start
-        summary = self._retrieval_summary(calls, tool_outputs, resolution, notes)
+        for step in range(_MAX_PLAN_STEPS):
+            plan_start = time.perf_counter()
+            try:
+                calls = self._planner.plan(
+                    request.message,
+                    request.language,
+                    state,
+                    entities=resolution.by_kind or None,
+                    intermediate_outputs=[self._json_value(o) for o in tool_outputs]
+                    if tool_outputs
+                    else None,
+                )
+            except _LLM_UNAVAILABLE:
+                if not tool_outputs:
+                    logger.warning("Planner model unavailable; answering from retrieval only")
+                    return self._degraded_reply(request, resolution, started)
+                break
+            plan_s += time.perf_counter() - plan_start
+
+            if not user_logged:
+                self._memory.add_message(request.session_id, "user", request.message)
+                user_logged = True
+
+            if not calls:
+                break
+
+            fresh_calls: list[LLMToolCall] = []
+            for call in calls:
+                sig = f"{call.name}:{json.dumps(call.arguments, sort_keys=True, ensure_ascii=False)}"
+                if sig not in seen_signatures:
+                    seen_signatures.add(sig)
+                    fresh_calls.append(call)
+
+            if not fresh_calls:
+                break
+
+            t_start = time.perf_counter()
+            for call in fresh_calls:
+                try:
+                    output = self._execute(call, request, state, resolution, notes)
+                except ToolExecutionError as exc:
+                    logger.warning(
+                        "Skipping invalid tool call %s: %s", call.name, exc
+                    )
+                    continue
+                all_calls.append(call)
+                tool_outputs.append(output)
+                serialized = self._json_value(output)
+                self._memory.add_message(
+                    request.session_id,
+                    "tool",
+                    json.dumps(serialized, ensure_ascii=False, sort_keys=True),
+                    tool_name=call.name,
+                )
+            tools_s += time.perf_counter() - t_start
+
+            # Single-step queries finish after one round unless multi-step chaining is needed
+            if step == 0 and not any(
+                c.name == "search_listings" for c in fresh_calls
+            ):
+                break
+            if step == 0 and not any(
+                word in request.message.lower()
+                for word in ("compare", "installment", "plan", "chart", "plot", "قارن", "تقسيط", "رسم")
+            ):
+                break
+
+        summary = self._retrieval_summary(all_calls, tool_outputs, resolution, notes)
         previous_outputs = self._previous_tool_outputs(state)
         verified_outputs = previous_outputs + tool_outputs + [summary]
         answer_start = time.perf_counter()
@@ -178,41 +249,41 @@ class Agent:
         except _LLM_UNAVAILABLE:
             logger.warning("Answer model unavailable; answering from retrieval only")
             return self._degraded_reply(
-                request, resolution, started, calls=calls, tool_outputs=tool_outputs,
-                user_message_logged=True,
+                request,
+                resolution,
+                started,
+                calls=all_calls,
+                tool_outputs=tool_outputs,
+                user_message_logged=user_logged,
             )
         if not verification.verified:
             raise NumericGuardrailError(verification.unsupported_numbers)
 
         self._memory.add_message(request.session_id, "assistant", reply)
-        listings, plans, sources = self._collect_results(tool_outputs)
+        listings, plans, charts, sources = self._collect_results(tool_outputs)
         latency_ms = round((time.perf_counter() - started) * 1000, 2)
-        # Where the time went: model planning, retrieval/tools, and the answer model (+ any retry).
-        if os.getenv("AQARAK_DEBUG") == "1":  # uvicorn hides INFO logs, so also print to the terminal
+        if os.getenv("AQARAK_DEBUG") == "1":
             print(
                 f"[timing] plan={plan_s:.1f}s tools={tools_s:.1f}s "
                 f"answer={time.perf_counter() - answer_start:.1f}s total={latency_ms / 1000:.1f}s",
                 flush=True,
             )
         logger.info(
-            "Completed assistant turn: plan=%.1fs tools=%.1fs answer=%.1fs total=%.1fs",
-            plan_s, tools_s, time.perf_counter() - answer_start, latency_ms / 1000,
-        )
-        logger.info(
             "Completed assistant turn",
             extra={
                 "session_id": request.session_id,
-                "tool_call_count": len(calls),
+                "tool_call_count": len(all_calls),
                 "listing_count": len(listings),
                 "latency_ms": latency_ms,
             },
         )
         return ChatResponse(
             reply=reply,
-            tool_calls_used=[call.name for call in calls],
+            tool_calls_used=[call.name for call in all_calls],
             sources=sources,
             listings=listings,
             plans=plans,
+            charts=charts,
             cached=False,
             latency_ms=latency_ms,
         )
@@ -239,9 +310,16 @@ class Agent:
         if tool_outputs is None:
             calls, tool_outputs = [], []
             filters: dict[str, Any] = {}
-            areas = resolution.by_kind.get("neighborhood")
-            if areas:
-                filters["areas"] = areas
+            if resolution.by_kind.get("neighborhood"):
+                filters["areas"] = resolution.by_kind["neighborhood"]
+            for kind, key in (
+                ("city", "city"),
+                ("developer", "developer"),
+                ("property_type", "property_type"),
+            ):
+                values = resolution.by_kind.get(kind)
+                if values:
+                    filters[key] = values[0]
             query = self._aliases.augment_query(request.message, resolution)
             try:
                 tool_outputs = [search_listings(query, filters, self._retriever)]
@@ -251,9 +329,9 @@ class Agent:
                         arguments={"query": query, "filters": filters},
                     )
                 ]
-            except Exception:  # noqa: BLE001 - retrieval problems must not break the fallback
+            except Exception:  # noqa: BLE001
                 logger.exception("Retrieval failed while the model was unavailable")
-        listings, plans, sources = self._collect_results(tool_outputs)
+        listings, plans, charts, sources = self._collect_results(tool_outputs)
         reply = fallbacks.llm_unavailable_message(
             request.language, bool(listings or sources)
         )
@@ -266,6 +344,7 @@ class Agent:
             sources=sources,
             listings=listings[:_MAX_DEGRADED_LISTINGS],
             plans=plans,
+            charts=charts,
             cached=False,
             latency_ms=round((time.perf_counter() - started) * 1000, 2),
         )
@@ -303,24 +382,44 @@ class Agent:
             }
         }
 
+    def _canonical_value(self, value: Optional[str]) -> Optional[str]:
+        if not value or not value.strip():
+            return value
+        canonical, _ = self._aliases.canonicalize(value)
+        return canonical or value
+
     def _canonical_filters(
         self, filters: dict[str, Any], notes: "_PlaceNotes"
     ) -> dict[str, Any]:
-        """Rewrite filter areas (English or Arabic) to the data's spelling."""
-        areas = filters.get("areas")
-        if not isinstance(areas, list) or not areas:
-            return filters
-        fixed: list[str] = []
-        for area in areas:
-            canonical, suggestions = self._aliases.canonicalize(str(area))
-            if canonical is None:
-                fixed.append(str(area))
-                notes.unrecognized.append(str(area))
-                if suggestions:
-                    notes.did_you_mean[str(area)] = suggestions
-            elif canonical not in fixed:
-                fixed.append(canonical)
-        return {**filters, "areas": fixed}
+        """Rewrite filter areas, cities, developers, and property types to canonical spellings."""
+        updated = dict(filters)
+
+        areas = updated.get("areas")
+        if isinstance(areas, list) and areas:
+            fixed: list[str] = []
+            for area in areas:
+                canonical, suggestions = self._aliases.canonicalize(str(area))
+                if canonical is None:
+                    fixed.append(str(area))
+                    notes.unrecognized.append(str(area))
+                    if suggestions:
+                        notes.did_you_mean[str(area)] = suggestions
+                elif canonical not in fixed:
+                    fixed.append(canonical)
+            updated["areas"] = fixed
+
+        for field in ("city", "developer", "property_type"):
+            raw = updated.get(field)
+            if isinstance(raw, str) and raw.strip():
+                canonical, suggestions = self._aliases.canonicalize(raw)
+                if canonical is not None:
+                    updated[field] = canonical
+                elif field in ("city", "developer"):
+                    notes.unrecognized.append(raw)
+                    if suggestions:
+                        notes.did_you_mean[raw] = suggestions
+
+        return updated
 
     def _execute(
         self,
@@ -341,14 +440,12 @@ class Agent:
                 request,
                 state,
             )
-            # Numbers were checked above; now map names to the data's spelling.
             filters = self._canonical_filters(arguments.filters, notes)
             query = self._aliases.augment_query(arguments.query, resolution)
             return search_listings(query, filters, self._retriever)
         if call.name == "installment_calc":
             arguments = self._parse_arguments(_InstallmentArguments, call)
             self._verify_numeric_inputs(call, call.arguments, request, state)
-            # ASSUMPTION: planner rates are percentage points; installment_calc uses decimal fractions.
             annual_rate = (
                 arguments.annual_rate_pct / 100
                 if arguments.annual_rate_pct is not None
@@ -402,7 +499,6 @@ class Agent:
                         }
                     )
                     continue
-                # ASSUMPTION: sample developer installment plans use the documented 0% default.
                 plan = installment_calc(
                     price=listing.price,
                     down_payment_pct=listing.down_payment_pct,
@@ -433,6 +529,34 @@ class Agent:
             )
             return save_search(
                 request.session_id, arguments.filters, self._memory
+            )
+        if call.name == "market_stats":
+            arguments = self._parse_arguments(_MarketStatsArguments, call)
+            return market_stats(
+                city=self._canonical_value(arguments.city),
+                area=self._canonical_value(arguments.area),
+                property_type=self._canonical_value(arguments.property_type),
+                db_path=self._retriever._db_path,
+            )
+        if call.name == "developer_stats":
+            arguments = self._parse_arguments(_DeveloperStatsArguments, call)
+            return developer_stats(
+                developer=self._canonical_value(arguments.developer),
+                metric=arguments.metric,
+                top_n=arguments.top_n,
+                db_path=self._retriever._db_path,
+            )
+        if call.name == "make_chart":
+            arguments = self._parse_arguments(_MakeChartArguments, call)
+            return make_chart(
+                chart_type=arguments.chart_type,
+                x=arguments.x,
+                y=arguments.y,
+                city=self._canonical_value(arguments.city),
+                area=self._canonical_value(arguments.area),
+                property_type=self._canonical_value(arguments.property_type),
+                title=arguments.title,
+                db_path=self._retriever._db_path,
             )
         raise ToolExecutionError(f"Unsupported tool requested by planner: {call.name}")
 
@@ -533,8 +657,6 @@ class Agent:
     @staticmethod
     def _previous_tool_outputs(state: SessionState) -> list[Any]:
         """Load only serialized prior tool results, never prior assistant claims."""
-        # Recent, shortened outputs only (see agent/context.py): the full history made prompts
-        # grow every turn until free-tier token limits were hit.
         return [
             slim(json.loads(item.content))
             for item in trim_history(state.message_history)
@@ -554,9 +676,10 @@ class Agent:
     @staticmethod
     def _collect_results(
         outputs: list[Any],
-    ) -> tuple[list[Listing], list[PlanResult], list[str]]:
+    ) -> tuple[list[Listing], list[PlanResult], list[dict[str, Any]], list[str]]:
         listings: dict[str, Listing] = {}
         plans: list[PlanResult] = []
+        charts: list[dict[str, Any]] = []
         sources: list[str] = []
 
         def visit(value: Any) -> None:
@@ -592,6 +715,9 @@ class Agent:
             if isinstance(value, SavedSearch):
                 return
             if isinstance(value, dict):
+                if "chart_spec" in value and isinstance(value["chart_spec"], dict):
+                    charts.append(value["chart_spec"])
+                    return
                 for item in value.values():
                     visit(item)
                 return
@@ -601,4 +727,4 @@ class Agent:
 
         for output in outputs:
             visit(output)
-        return list(listings.values()), plans, sources
+        return list(listings.values()), plans, charts, sources

@@ -5,7 +5,7 @@ import logging
 from pathlib import Path
 from typing import Any, Optional
 
-from agent.context import slim_json_text, trim_history
+from agent.context import slim, slim_json_text, trim_history
 from agent.llm import LLMClient, LLMToolCall
 from agent.memory import SessionState
 
@@ -18,6 +18,9 @@ _FILTER_SCHEMA: dict[str, Any] = {
         "budget_min": {"type": "number"},
         "budget_max": {"type": "number"},
         "areas": {"type": "array", "items": {"type": "string"}},
+        "city": {"type": "string"},
+        "developer": {"type": "string"},
+        "property_type": {"type": "string"},
         "bedrooms": {"type": "integer"},
         "delivery_by": {"type": "string", "format": "date"},
     },
@@ -126,6 +129,87 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "market_stats",
+            "description": "Compute real-listing counts, median price, and median price per sqm by city, area, or property type.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "city": {"type": "string"},
+                    "area": {"type": "string"},
+                    "property_type": {"type": "string"},
+                },
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "developer_stats",
+            "description": "Return developer real-listing scorecard and clearly labeled demo financial rankings.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "developer": {"type": "string"},
+                    "metric": {
+                        "type": "string",
+                        "enum": ["listing_count", "profit", "revenue", "margin"],
+                    },
+                    "top_n": {"type": "integer", "minimum": 1, "maximum": 32},
+                },
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "make_chart",
+            "description": "Generate a Plotly chart specification from real listings data.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "chart_type": {
+                        "type": "string",
+                        "enum": ["histogram", "bar", "box", "scatter", "line"],
+                    },
+                    "x": {
+                        "type": "string",
+                        "enum": [
+                            "price",
+                            "area_sqm",
+                            "bedrooms",
+                            "bathrooms",
+                            "price_per_sqm",
+                            "area",
+                            "city",
+                            "developer",
+                            "property_type",
+                        ],
+                    },
+                    "y": {
+                        "type": "string",
+                        "enum": [
+                            "price",
+                            "area_sqm",
+                            "bedrooms",
+                            "bathrooms",
+                            "price_per_sqm",
+                        ],
+                    },
+                    "city": {"type": "string"},
+                    "area": {"type": "string"},
+                    "property_type": {"type": "string"},
+                    "title": {"type": "string"},
+                },
+                "required": ["chart_type", "x"],
+                "additionalProperties": False,
+            },
+        },
+    },
 ]
 
 
@@ -142,12 +226,13 @@ class Planner:
         language: str,
         state: SessionState,
         entities: Optional[dict[str, list[str]]] = None,
+        intermediate_outputs: Optional[list[Any]] = None,
     ) -> list[LLMToolCall]:
         """Ask the LLM to choose from the fixed set of deterministic tools."""
         messages: list[dict[str, str]] = [
             {"role": "system", "content": self._system_prompt}
         ]
-        for item in trim_history(state.message_history):  # recent turns only: keeps the prompt small
+        for item in trim_history(state.message_history):
             if item.role == "tool":
                 content = f"Verified tool output ({item.tool_name}): {slim_json_text(item.content)}"
                 messages.append({"role": "assistant", "content": content})
@@ -156,24 +241,20 @@ class Planner:
         request_context: dict[str, Any] = {
             "current_request": message,
             "language": language,
-            # Names found in the message, already in the data's own spelling
-            # (Arabic and English aliases resolved). Use them for filters and query.
             "resolved_entities": entities or {},
+            "preferences": state.preferences.model_dump(mode="json"),
+            "saved_searches": [
+                search.model_dump(mode="json") for search in state.saved_searches
+            ],
         }
+        if intermediate_outputs:
+            request_context["current_turn_tool_outputs"] = [
+                slim(out) for out in intermediate_outputs
+            ]
         messages.append(
             {
                 "role": "user",
-                "content": json.dumps(
-                    {
-                        **request_context,
-                        "preferences": state.preferences.model_dump(mode="json"),
-                        "saved_searches": [
-                            search.model_dump(mode="json")
-                            for search in state.saved_searches
-                        ],
-                    },
-                    ensure_ascii=False,
-                ),
+                "content": json.dumps(request_context, ensure_ascii=False),
             }
         )
         response = self._llm_client.chat(messages, tools=TOOL_DEFINITIONS)

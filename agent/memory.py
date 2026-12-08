@@ -1,9 +1,12 @@
-"""Session memory interface and thread-safe in-process implementation."""
+"""Session memory interface with thread-safe in-memory and SQLite persistence."""
 
+import json
 import logging
+import sqlite3
 from datetime import datetime, timezone
+from pathlib import Path
 from threading import RLock
-from typing import Literal, Protocol
+from typing import Literal, Optional, Protocol
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
@@ -11,6 +14,8 @@ from pydantic import BaseModel, Field
 from data.schemas import SavedSearch, UserPreferences
 
 logger = logging.getLogger(__name__)
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_SESSION_DB = ROOT / "data" / "processed" / "sessions.db"
 
 
 class ConversationMessage(BaseModel):
@@ -59,13 +64,50 @@ class MemoryStore(Protocol):
 
 
 class SessionMemory:
-    """Thread-safe in-process implementation of the session memory contract."""
+    """Thread-safe session memory backed by SQLite for saved searches."""
 
-    def __init__(self) -> None:
+    def __init__(self, db_path: Optional[Path | str] = None) -> None:
         self._preferences: dict[str, UserPreferences] = {}
         self._searches: dict[str, list[SavedSearch]] = {}
         self._history: dict[str, list[ConversationMessage]] = {}
         self._lock = RLock()
+        if db_path is not None:
+            self._db_path: Optional[Path] = Path(db_path)
+        elif DEFAULT_SESSION_DB.parent.is_dir():
+            self._db_path = DEFAULT_SESSION_DB
+        else:
+            self._db_path = None
+        if self._db_path is not None:
+            self._init_db()
+
+    def _init_db(self) -> None:
+        assert self._db_path is not None
+        self._db_path.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self._db_path) as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS saved_searches (
+                    id TEXT PRIMARY KEY,
+                    session_id TEXT NOT NULL,
+                    filters_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            rows = conn.execute(
+                "SELECT id, session_id, filters_json, created_at FROM saved_searches ORDER BY created_at"
+            ).fetchall()
+        for search_id, session_id, filters_json, created_at in rows:
+            try:
+                saved = SavedSearch(
+                    id=search_id,
+                    session_id=session_id,
+                    filters=UserPreferences.model_validate_json(filters_json),
+                    created_at=datetime.fromisoformat(created_at),
+                )
+                self._searches.setdefault(session_id, []).append(saved)
+            except Exception:  # noqa: BLE001
+                logger.warning("Skipping corrupt saved search row %s", search_id)
 
     def get_state(self, session_id: str) -> SessionState:
         """Return preferences, searches, and history as detached model copies."""
@@ -97,7 +139,7 @@ class SessionMemory:
     def save_search(
         self, session_id: str, filters: UserPreferences
     ) -> SavedSearch:
-        """Store a copy of filters and return the timestamped saved search."""
+        """Store a copy of filters and persist to SQLite when available."""
         if not session_id.strip():
             raise ValueError("session_id must not be empty")
         saved = SavedSearch(
@@ -108,6 +150,17 @@ class SessionMemory:
         )
         with self._lock:
             self._searches.setdefault(session_id, []).append(saved)
+            if self._db_path is not None:
+                with sqlite3.connect(self._db_path) as conn:
+                    conn.execute(
+                        "INSERT INTO saved_searches (id, session_id, filters_json, created_at) VALUES (?, ?, ?, ?)",
+                        (
+                            saved.id,
+                            saved.session_id,
+                            json.dumps(saved.filters.model_dump(mode="json")),
+                            saved.created_at.isoformat(),
+                        ),
+                    )
         logger.info(
             "Stored search in session memory",
             extra={"session_id": session_id, "search_id": saved.id},
