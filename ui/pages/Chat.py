@@ -2,6 +2,7 @@ import os
 import uuid
 
 import pandas as pd
+import plotly.graph_objects as go
 import requests
 import streamlit as st
 
@@ -27,6 +28,10 @@ def show(m):
         st.markdown(m["text"])
         if m.get("secs"):
             st.caption(f"⏱ {m['secs']:.1f}s")
+        for idx, spec in enumerate(m.get("charts") or []):
+            if isinstance(spec, dict) and spec.get("data"):
+                fig = go.Figure(data=spec["data"], layout=spec.get("layout", {}))
+                st.plotly_chart(fig, width="stretch", key=f"chart_{id(m)}_{idx}")
         if m.get("cards") is not None and len(m["cards"]):
             lib.grid(m["cards"].head(4), f"ch{id(m)}", ncols=2)
 
@@ -45,7 +50,14 @@ if q := st.chat_input(t("ask")):
         text = next((data[k] for k in ("reply", "answer", "response", "message") if isinstance(data.get(k), str)), str(data))
         raw = next((data[k] for k in ("listings", "results", "cards") if isinstance(data.get(k), list)), [])
         cards = logic.normalize(pd.DataFrame(raw)) if raw and isinstance(raw[0], dict) else None
-        out = {"role": "assistant", "text": text, "cards": cards, "secs": float(data.get("latency_ms") or 0) / 1000}
+        charts = [c for c in (data.get("charts") or []) if isinstance(c, dict)]
+        out = {
+            "role": "assistant",
+            "text": text,
+            "cards": cards,
+            "charts": charts,
+            "secs": float(data.get("latency_ms") or 0) / 1000,
+        }
     except requests.HTTPError as ex:  # the API answered with an error: show its own explanation
         detail = ex.response.text[:600] if ex.response is not None else str(ex)
         out = {"role": "assistant", "text": f"⚠ API error {ex.response.status_code} at {API}{ENDPOINT}\n\n```\n{detail}\n```"}

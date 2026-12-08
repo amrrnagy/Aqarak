@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, Request
 
-from agent.agent import Agent, AgentExecutionError, ToolExecutionError
+from agent.agent import AgentExecutionError, ToolExecutionError
 from agent.guardrails import NumericGuardrailError
 from agent.llm import LLMConfigurationError, LLMProviderError
 from agent.tools.installment_calc import InstallmentCalculationError
@@ -19,9 +19,10 @@ def chat(
     payload: ChatRequest,
     request: Request,
     _: str = Depends(enforce_rate_limit),
-    agent: Agent = Depends(get_agent),
 ) -> ChatResponse:
     """Run one conversational turn without caching session-specific context."""
+    agent_provider = request.app.dependency_overrides.get(get_agent, get_agent)
+    agent = agent_provider(request) if agent_provider is get_agent else agent_provider()
     try:
         response = agent.chat(payload)
     except LLMConfigurationError as exc:
@@ -63,6 +64,12 @@ def chat(
             status_code=502,
             code="AGENT_EXECUTION_FAILED",
             message="The assistant could not complete this request.",
+        ) from exc
+    except ValueError as exc:
+        raise APIError(
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message=str(exc),
         ) from exc
 
     request.state.areas = [

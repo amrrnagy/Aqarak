@@ -77,6 +77,7 @@ class ChatResponse(BaseModel):
     sources: list[str] = Field(default_factory=list)
     listings: list[Listing] = Field(default_factory=list)
     plans: list[PlanResult] = Field(default_factory=list)
+    charts: list[dict[str, Any]] = Field(default_factory=list)
     cached: bool = False
     latency_ms: float
 
@@ -87,6 +88,9 @@ class UserPreferences(BaseModel):
     budget_min: Optional[float] = None
     budget_max: Optional[float] = None
     areas: list[str] = Field(default_factory=list)
+    city: Optional[str] = None
+    developer: Optional[str] = None
+    property_type: Optional[str] = None
     bedrooms: Optional[int] = None
     delivery_by: Optional[date] = None
     investment_focus: Optional[str] = None
